@@ -203,6 +203,7 @@ export const uk = {
     checking: "Перевіряю з'єднання з сервером…",
     ok: (version: string) => `Сервер працює · v${version}`,
     error: 'Сервер недоступний',
+    waking: 'Сервер прокидається, це може тривати до хвилини…',
   },
 
   notFound: {
@@ -212,7 +213,7 @@ export const uk = {
 
   // Error codes from the API and the game server -> human text.
   errors: {
-    network_error: "Немає зв'язку з сервером",
+    network_error: "Немає зв'язку з сервером. Якщо його щойно розбудили, зачекайте хвилину й спробуйте ще раз",
     invalid_credentials: 'Неправильний email або пароль',
     email_taken: 'Акаунт з таким email уже існує',
     validation_error: 'Перевірте введені дані',

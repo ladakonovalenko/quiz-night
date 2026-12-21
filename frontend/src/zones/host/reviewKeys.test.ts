@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { AnswerGroup } from '../../realtime/protocol'
-import { clampIndex, isTypingTarget, nextPending, reviewKeyAction } from './reviewKeys'
+import { clampIndex, isInteractiveTarget, isTypingTarget, nextPending, reviewKeyAction } from './reviewKeys'
 
 const group = (id: string, verdict: AnswerGroup['verdict']): AnswerGroup => ({
   id,
@@ -38,6 +38,25 @@ describe('reviewKeyAction', () => {
   it('does not judge again while a key is held down, but still moves', () => {
     expect(reviewKeyAction({ code: 'KeyY', repeat: true })).toBeNull()
     expect(reviewKeyAction({ code: 'ArrowDown', repeat: true })).toBe('down')
+  })
+})
+
+describe('Enter on buttons and links (audit A-05)', () => {
+  it('leaves Enter to the focused button or link', () => {
+    expect(reviewKeyAction({ code: 'Enter', target: { tagName: 'BUTTON' } as unknown as EventTarget })).toBeNull()
+    expect(reviewKeyAction({ code: 'Enter', target: { tagName: 'A' } as unknown as EventTarget })).toBeNull()
+    const roleButton = { tagName: 'DIV', getAttribute: (n: string) => (n === 'role' ? 'button' : null) }
+    expect(isInteractiveTarget(roleButton as unknown as EventTarget)).toBe(true)
+  })
+
+  it('still lets Y / N and arrows work while a button has focus', () => {
+    const button = { tagName: 'BUTTON' } as unknown as EventTarget
+    expect(reviewKeyAction({ code: 'KeyY', target: button })).toBe('accept')
+    expect(reviewKeyAction({ code: 'ArrowDown', target: button })).toBe('down')
+  })
+
+  it('Enter elsewhere still toggles the per-team list', () => {
+    expect(reviewKeyAction({ code: 'Enter', target: { tagName: 'BODY' } as unknown as EventTarget })).toBe('toggle')
   })
 })
 

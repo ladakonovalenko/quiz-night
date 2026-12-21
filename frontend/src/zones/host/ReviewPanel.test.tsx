@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The review panel with a fake game context: what the host sees and what gets sent.
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -85,6 +85,23 @@ describe('ReviewPanel', () => {
     fireEvent.keyDown(window, { code: 'Enter' })
     expect(screen.getByRole('button', { name: t.game.hideTeams })).toBeTruthy()
     fireEvent.keyDown(window, { code: 'KeyY' })
+    expect(send).toHaveBeenLastCalledWith('host:judge', { group_id: 'g2', is_correct: true })
+  })
+
+  it('Tab + Enter on «Accept» judges that group and does not open the team list (audit A-05)', async () => {
+    const send = renderPanel({ groups: GROUPS })
+    screen.getByRole('button', { name: t.game.judgeGroupAria(t.game.accept, 'Франко Іван Якович') }).focus()
+    await userEvent.keyboard('{Enter}')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith('host:judge', { group_id: 'g3', is_correct: true })
+    expect(screen.queryByRole('button', { name: t.game.hideTeams })).toBeNull()
+  })
+
+  it('focusing a card button selects that card, so Y acts on it', () => {
+    const send = renderPanel({ groups: GROUPS })
+    const reject = screen.getByRole('button', { name: t.game.judgeGroupAria(t.game.reject, 'Тарас Шевченко') })
+    act(() => reject.focus())
+    fireEvent.keyDown(document.activeElement!, { code: 'KeyY' })
     expect(send).toHaveBeenLastCalledWith('host:judge', { group_id: 'g2', is_correct: true })
   })
 

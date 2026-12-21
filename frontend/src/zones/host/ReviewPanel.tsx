@@ -115,6 +115,8 @@ function GroupCard({ ref, group, names, selected, open, onSelect, onToggle, judg
     <div
       ref={ref}
       onClick={onSelect}
+      // Tabbing to a card's buttons selects the card, so Y / N act on the group in focus.
+      onFocus={onSelect}
       data-selected={selected || undefined}
       className={`rounded-card border-2 bg-surface-raised p-4 transition ${ring[group.verdict]} ${
         selected ? 'outline-2 outline-offset-2 outline-accent' : ''

@@ -11,6 +11,7 @@ Algorithm:
    correct answer or an accepted variant. The host still decides.
 """
 
+import re
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -57,14 +58,34 @@ def stem_text(text: str) -> str:
     return " ".join(stem_word(word) for word in text.split())
 
 
+NUMBER = re.compile(r"\d+")
+# Words that flip the meaning: "не франко" must never join "франко" (audit A-04).
+NEGATIONS = frozenset({"не", "ні", "ніколи", "not", "no", "never"})
+
+
+def _numbers(text: str) -> list[str]:
+    return NUMBER.findall(text)
+
+
+def _negated(text: str) -> bool:
+    return any(word in NEGATIONS for word in text.split())
+
+
 def similarity(a: str, b: str) -> float:
     """0..100. Both strings must already be normalized.
 
     ratio catches small spelling changes ("шевченко" / "шевченка");
     token_set_ratio ignores extra words ("і франко" / "франко");
     ratio of stems ignores case endings ("франко" / "франка", "київ" is too short).
+
+    Two hard rules come first, because fuzzy scores get them wrong (audit A-04):
+    - numbers must be equal: "100" and "1000" score 85.7, but are different answers;
+    - a negation on one side only means a different answer: "не франко" / "франко"
+      score 100 with token_set_ratio.
     """
     if not a or not b:
+        return 0.0
+    if _numbers(a) != _numbers(b) or _negated(a) != _negated(b):
         return 0.0
     return max(
         fuzz.ratio(a, b),

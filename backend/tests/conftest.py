@@ -92,6 +92,7 @@ def settings(migrated_database: str) -> Settings:
         ws_messages_per_second=1000,
         rest_join_per_minute=10_000,
         rest_auth_per_minute=10_000,
+        rest_lookup_per_minute=10_000,
         ws_handshakes_per_minute=10_000,
     )
 

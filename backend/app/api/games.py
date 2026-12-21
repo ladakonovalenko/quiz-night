@@ -52,7 +52,11 @@ async def list_teams(game_id: int, host: CurrentHost, session: DbSession):
 # ---------- public (teams) ----------
 
 
-@router.get("/join/{code}", response_model=GamePublicInfo)
+@router.get(
+    "/join/{code}",
+    response_model=GamePublicInfo,
+    dependencies=[Depends(limit_by_ip("lookup"))],
+)
 async def get_game_info(code: str, session: DbSession):
     game = await game_service.get_active_game_by_code(session, code)
     return GamePublicInfo(

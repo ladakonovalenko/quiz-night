@@ -35,10 +35,19 @@ export function isTypingTarget(target: EventTarget | null | undefined): boolean 
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable === true
 }
 
+/** Buttons and links handle Enter themselves; a shortcut must not cancel their click (audit A-05). */
+export function isInteractiveTarget(target: EventTarget | null | undefined): boolean {
+  if (!target || typeof target !== 'object') return false
+  const el = target as { tagName?: string; getAttribute?: (name: string) => string | null }
+  const tag = el.tagName?.toUpperCase()
+  return tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || el.getAttribute?.('role') === 'button'
+}
+
 export function reviewKeyAction(event: KeyLike): ReviewAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null
   if (isTypingTarget(event.target)) return null
   const action = KEYS[event.code] ?? null
+  if (action === 'toggle' && isInteractiveTarget(event.target)) return null
   // A held-down Y must not judge several groups in a row.
   if (event.repeat && (action === 'accept' || action === 'reject' || action === 'toggle')) return null
   return action

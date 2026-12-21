@@ -222,3 +222,51 @@ switching mid-question is rare enough for that.
 **Alternatives.** react-i18next or FormatJS (pluralization rules, lazy loading; worth it with more languages,
 an extra dependency now); one global language chosen by the host for everyone (simpler, but forces a language
 on every phone).
+
+## D-15 · Client IP from the right end of X-Forwarded-For (audit A-01)
+
+**Decision.** `client_ip()` reads `X-Forwarded-For` itself and takes the entry `TRUSTED_PROXY_HOPS` places from
+the right (Render: 1). `start.sh` no longer passes `--proxy-headers`.
+
+**Why.** Each proxy appends the address it saw, so only the right end is written by someone we trust.
+Uvicorn with `--forwarded-allow-ips='*'` took the left end, which the client writes: in the audit, 14 failed
+logins with forged headers got no 429. Render appends to the header and does not clear it.
+
+**Alternatives.** Listing Render's proxy addresses in `--forwarded-allow-ips` (Render does not publish a fixed list);
+a provider-specific header such as `CF-Connecting-IP` (undocumented on Render, could change).
+
+## D-16 · Hard rules before fuzzy matching: numbers and negation (audit A-04)
+
+**Decision.** Two answers are never similar if their numbers differ ("100" / "1000", "1991" / "1990") or if only one
+of them contains a negation word (не, ні, ніколи, not, no, never). Otherwise the score is unchanged.
+
+**Why.** Fuzzy scores treat "1000" as 85.7 % like "100" and "не франко" as 100 % like "франко" (token set),
+and both got the "likely correct" mark: one click would give points for a wrong answer.
+
+**Trade-off.** "Людовик XIV" and "Людовик 14" are now separate groups; the host judges both (one more click,
+no wrong points). Words that only contain "не" ("небо", "Нева") are not negations: the rule looks at whole words.
+
+## D-17 · Shortcuts never cancel a button's own Enter (audit A-05)
+
+**Decision.** Enter is a shortcut only when focus is not on a button, link or `role="button"`. Focusing a group
+card's button selects that card, so Y / N act on the group the keyboard user is on.
+
+**Why.** The global Enter handler called `preventDefault()`, so Tab + Enter on "Accept" judged nothing and opened the
+team list instead (WCAG 2.1.1). Found by the audit, not by the earlier tests, which clicked with a mouse.
+
+## D-18 · Free-plan operations: wake, back up, say what is happening (audit A-02, A-06, A-08–A-10)
+
+**Decision.**
+- `scripts/wake.py` wakes the API before a game; the home page shows "the server is waking up" and keeps checking
+  for up to two minutes instead of saying "unavailable" at once.
+- `scripts/backup.py` makes and verifies weekly copies (the free Postgres has none and expires after 30 days).
+- WebSocket connections from another site's Origin are closed with 4403 (scripts without Origin still work).
+- `GET /join/{code}` is limited per IP (`REST_LOOKUP_PER_MINUTE`, 120).
+- Vercel sends a Content-Security-Policy (no inline scripts, no framing; `data:` fonts are allowed because Vite
+  inlines small font files) and `nosniff`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`.
+
+**Checked.** A full game in Chromium against the built frontend served with exactly these headers: 0 console errors
+(the first run found the blocked `data:` fonts, then fixed).
+
+**Not solved in code:** the CPU of the free instance (A-03) and the database plan (A-02) are hosting decisions.
+

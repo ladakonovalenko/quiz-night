@@ -38,6 +38,18 @@ async def game_socket(websocket: WebSocket, code: str) -> None:
     # Accept first: only an accepted socket can be closed with our own code and reason.
     await websocket.accept()
 
+    # A browser always sends Origin. A page on another site must not use the socket, even if
+    # it got hold of a token (audit A-08). Scripts and tests send no Origin and are let through.
+    origin = websocket.headers.get("origin")
+    if origin is not None and origin.rstrip("/") not in settings.frontend_origins:
+        logger.warning(
+            "WebSocket refused: Origin %r is not in FRONTEND_ORIGIN %s",
+            origin,
+            settings.frontend_origins,
+        )
+        await websocket.close(code=CloseCode.FORBIDDEN, reason="Origin not allowed")
+        return
+
     # Before the token check, so guessing tokens costs no database queries.
     limiter = app.state.ws_handshake_limiter
     ip = client_ip(websocket)

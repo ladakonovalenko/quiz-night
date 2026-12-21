@@ -212,6 +212,7 @@ export const en: Messages = {
     checking: 'Checking the connection to the server…',
     ok: (version: string) => `Server is up · v${version}`,
     error: 'Server unavailable',
+    waking: 'The server is waking up, this can take up to a minute…',
   },
 
   notFound: {
@@ -220,7 +221,7 @@ export const en: Messages = {
   },
 
   errors: {
-    network_error: 'No connection to the server',
+    network_error: 'No connection to the server. If it was just woken up, wait a minute and try again',
     invalid_credentials: 'Wrong email or password',
     email_taken: 'An account with this email already exists',
     validation_error: 'Please check what you entered',

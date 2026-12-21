@@ -385,3 +385,24 @@ async def test_publish_falls_back_to_local_sockets_when_redis_stays_down(
     assert redis.published == []
     assert [m["type"] for m in screen.websocket.sent] == ["team_joined"]  # our own socket got it
     assert any("could not publish" in r.getMessage() for r in caplog.records)
+
+
+# ---------- client IP behind proxies (audit A-01) ----------
+
+
+@pytest.mark.parametrize(
+    ("header", "hops", "expected"),
+    [
+        (None, 1, "peer"),  # no header: the socket address
+        ("203.0.113.7", 0, "peer"),  # no trusted proxy: the header is ignored
+        ("203.0.113.7", 1, "203.0.113.7"),
+        ("1.2.3.4, 203.0.113.7", 1, "203.0.113.7"),  # forged left part is ignored
+        ("1.2.3.4, 203.0.113.7, 10.1.1.1", 2, "203.0.113.7"),  # two proxies
+        (" 203.0.113.7 , ", 1, "203.0.113.7"),  # spaces and an empty entry
+        ("203.0.113.7", 2, "peer"),  # fewer entries than proxies: not through them
+    ],
+)
+def test_ip_from_forwarded(header: str | None, hops: int, expected: str) -> None:
+    from app.api.rate_limits import ip_from_forwarded
+
+    assert ip_from_forwarded(header, hops, "peer") == expected

@@ -199,20 +199,20 @@ docker compose up -d postgres redis
 cd backend
 pip install -r requirements-dev.txt
 ruff check . ../scripts; mypy app ../scripts
-pytest                                     # 813 tests (5 skip by design: memory-only / Redis-only)
+pytest                                     # 859 tests (5 skip by design: memory-only / Redis-only)
 pytest --cov=app                           # the same + coverage report, fails below 95 %
 
 cd ../frontend
-npm run typecheck; npm run lint; npm test; npm run build   # 178 tests
+npm run typecheck; npm run lint; npm test; npm run build   # 186 tests
 npm run test:coverage                                      # the same + coverage report
 ```
 
 | Suite | Tests | What it covers |
 |---|---|---|
-| `backend/tests/engine` | 545 | every command × role × phase, the deadline at ±1 ms, timers, scoring and places, role filtering, normalization and grouping (Ukrainian cases), team-name rules — pure, < 1 s |
-| `backend/tests/ws` | 99 | WebSocket scenarios, most of them run on both the **memory and Redis** backends: full game, auth close codes, reconnects, permissions, timers, late teams, protocol errors, rate limits, server restart, Redis losing its data mid-question, two instances, connection limits, accidents after a commit (a failed save, a stale store, a dead timer claimer, a failed close), two tabs of one team answering at once; **the state rebuilt from PostgreSQL equals the live state after every command**; plus the demo quiz from `scripts/seed.py` played through all 10 questions |
-| `backend/tests/api` + others | 169 | REST (ownership: 15 foreign requests → 404), one error format, look-alike and invisible team names, security, config, migrations ≡ models, Redis lock (with watchdog)/store/pub-sub, codec, 30 simultaneous answers, a client leaving mid-snapshot |
-| `frontend` (vitest) | 178 | reducer, clock sync, reconnect backoff, WebSocket client with fake socket and timers (send queue), URL helpers, HTTP error mapping, the countdown hook, length counted like the server (emoji); **the team's phone end to end** with Testing Library (join → wait → answer → change → result → place, reconnect, expired token, offline answer queue) over a fake WebSocket; the host's review panel (clicks and keyboard); screen formats, sounds (fake Web Audio), scoreboard place changes; WCAG contrast of the palette; both languages have the same keys and parameters |
+| `backend/tests/engine` | 559 | every command × role × phase, the deadline at ±1 ms, timers, scoring and places, role filtering, normalization and grouping (Ukrainian cases), team-name rules — pure, < 1 s |
+| `backend/tests/ws` | 113 | WebSocket scenarios, most of them run on both the **memory and Redis** backends: full game, auth close codes, reconnects, permissions, timers, late teams, protocol errors, rate limits, server restart, Redis losing its data mid-question, two instances, connection limits, accidents after a commit (a failed save, a stale store, a dead timer claimer, a failed close), two tabs of one team answering at once; **the state rebuilt from PostgreSQL equals the live state after every command**; plus the demo quiz from `scripts/seed.py` played through all 10 questions |
+| `backend/tests/api` + others | 187 | REST (ownership: 15 foreign requests → 404), one error format, look-alike and invisible team names, security, config, migrations ≡ models, Redis lock (with watchdog)/store/pub-sub, codec, 30 simultaneous answers, a client leaving mid-snapshot |
+| `frontend` (vitest) | 186 | reducer, clock sync, reconnect backoff, WebSocket client with fake socket and timers (send queue), URL helpers, HTTP error mapping, the countdown hook, length counted like the server (emoji); **the team's phone end to end** with Testing Library (join → wait → answer → change → result → place, reconnect, expired token, offline answer queue) over a fake WebSocket; the host's review panel (clicks and keyboard); screen formats, sounds (fake Web Audio), scoreboard place changes; WCAG contrast of the palette; both languages have the same keys and parameters |
 
 Checked **manually during development** (no scripts for these in the repo yet, see [Roadmap](#roadmap)):
 - **Mutation checks:** critical lines were broken by hand (deadline `>=` → `>`, ownership filter,
@@ -223,7 +223,7 @@ Checked **manually during development** (no scripts for these in the repo yet, s
 CI (GitHub Actions) runs everything on every push and pull request, with real PostgreSQL and Redis
 services, plus `mypy` type checking of the backend. Backend coverage is about 98 % (lines and branches); CI fails below 95 %. In CI the Redis
 tests cannot be skipped (`REQUIRE_REDIS=1`): if Redis is missing they fail instead of silently passing.
-Frontend coverage is about 58 % of lines: the game logic, the socket client, the team's screens and the
+Frontend coverage is about 60 % of lines: the game logic, the socket client, the team's screens and the
 host's review panel are tested; most projector views and the quiz editor are not yet (no threshold in CI for now).
 
 ## Load test

@@ -110,6 +110,7 @@ def create_app(
     app.state.rest_limiters = {
         "auth": SlidingWindow(settings.rest_auth_per_minute),
         "join": SlidingWindow(settings.rest_join_per_minute),
+        "lookup": SlidingWindow(settings.rest_lookup_per_minute),
     }
     app.state.ws_handshake_limiter = SlidingWindow(settings.ws_handshakes_per_minute)
 
