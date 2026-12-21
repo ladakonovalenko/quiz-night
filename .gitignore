@@ -33,3 +33,6 @@ Thumbs.db
 # Redis snapshots (a local redis-server writes dump.rdb into its working directory)
 *.rdb
 .mypy_cache/
+
+# Local database backups (docs/AUDIT.md, 7.4)
+backups/

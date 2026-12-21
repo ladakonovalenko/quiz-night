@@ -224,7 +224,7 @@ git merge --no-ff design/neon -m "Merge design/neon: Neon & Lion redesign"
 git log --oneline -3
 ```
 
-- **Що має бути:** коміт злиття зверху, `main` містить усі 8 комітів редизайну.
+- **Що має бути:** коміт злиття зверху, `main` містить усі коміти редизайну й аудиту.
 - **При помилці:** «CONFLICT» → `git merge --abort` (повертає як було) і напиши мені, який файл.
 
 Якщо репозиторій уже є на GitHub, власний `main` відправляєш сама: `git push origin main`. Перед цим за бажання змінити автора комітів: `git config user.name "Твоє ім'я"`, `git config user.email "<твій email>"`.
@@ -275,7 +275,7 @@ Get-Item "backups/quiz-$stamp.dump"
 
 - **Навіщо:** копія бази у форматі `pg_dump` (стиснута, відновлюється через `pg_restore`).
 - **Що має бути:** файл `backups\quiz-…dump` розміром більше 0 байт.
-- **При помилці:** «database "quiz" does not exist» → база ще не створена (перший запуск), копіювати нічого. Папку `backups` не комітить: додай `backups/` у `.gitignore`.
+- **При помилці:** «database "quiz" does not exist» → база ще не створена (перший запуск), копіювати нічого. Папка `backups/` уже в `.gitignore`, тож копії не потраплять у git.
 
 Для **Render** (ззовні, потрібна «External Database URL» з панелі Render; встав її сама, не в чат):
 
