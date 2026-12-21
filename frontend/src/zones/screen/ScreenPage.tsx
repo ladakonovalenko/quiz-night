@@ -1,13 +1,17 @@
+import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 
 import { JoinQr, Leaderboard, Timer } from '../../components/game'
 import { Mascot } from '../../components/Mascot'
 import { useGame } from '../../game/context'
 import { GameProvider } from '../../game/GameProvider'
+import { useCountdown } from '../../game/useCountdown'
 import { errorText, t } from '../../i18n/uk'
 import { WS_URL } from '../../lib/config'
 import { cleanGameCode, gameSocketUrl, joinLink, readScreenToken } from '../../lib/urls'
-import type { Standing } from '../../realtime/protocol'
+import type { Phase, Standing } from '../../realtime/protocol'
+import { screenSound } from '../../lib/storage'
+import { cueForPhase, SoundBoard, tickSecond } from './sound'
 
 // Sizes use vh so the 16:9 projector picture scales with the screen.
 
@@ -38,7 +42,71 @@ function Screen() {
         <span className="absolute top-0 right-0 text-[calc(1.8vh*var(--s))] text-muted">{t.connection[view.connection]}</span>
       )}
       <PhaseView />
+      <SoundControl />
     </div>
+  )
+}
+
+/** Sounds follow the game: a tick in the last 5 s, a chime on reveal, a fanfare at the end. M mutes. */
+function SoundControl() {
+  const { view, clockOffset } = useGame()
+  const [board] = useState(() => new SoundBoard())
+  const [muted, setMuted] = useState(() => screenSound.get() === 'off')
+  const [unlocked, setUnlocked] = useState(false)
+  const mutedRef = useRef(muted)
+
+  useEffect(() => {
+    mutedRef.current = muted
+    screenSound.set(muted ? 'off' : 'on')
+  }, [muted])
+
+  // Browsers allow audio only after an interaction with the page.
+  useEffect(() => {
+    const unlock = () => {
+      board.unlock()
+      setUnlocked(true)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      unlock()
+      if (event.code === 'KeyM' && !event.ctrlKey && !event.metaKey && !event.altKey) setMuted((m) => !m)
+    }
+    window.addEventListener('pointerdown', unlock)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', unlock)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [board])
+
+  const previousPhase = useRef<Phase | null>(null)
+  useEffect(() => {
+    const cue = cueForPhase(previousPhase.current, view.phase)
+    previousPhase.current = view.phase
+    if (cue && !mutedRef.current) board.play(cue)
+  }, [board, view.phase])
+
+  const previousTeams = useRef(view.teams.length)
+  useEffect(() => {
+    if (view.phase === 'lobby' && view.teams.length > previousTeams.current && !mutedRef.current) board.play('join')
+    previousTeams.current = view.teams.length
+  }, [board, view.phase, view.teams.length])
+
+  const active = view.phase === 'question_active'
+  const left = useCountdown(active ? (view.timer?.ends_at ?? null) : null, clockOffset)
+  const second = active ? tickSecond(left) : null
+  useEffect(() => {
+    if (second !== null && !mutedRef.current) board.play('tick')
+  }, [board, second])
+
+  return (
+    <button
+      type="button"
+      onClick={() => setMuted((m) => !m)}
+      aria-pressed={!muted}
+      className="absolute right-0 bottom-0 rounded-full bg-surface px-[1.4vh] py-[0.6vh] text-[calc(1.6vh*var(--s))] text-muted hover:text-text"
+    >
+      {muted ? t.screen.soundOff : unlocked ? t.screen.soundOn : t.screen.soundUnlock}
+    </button>
   )
 }
 

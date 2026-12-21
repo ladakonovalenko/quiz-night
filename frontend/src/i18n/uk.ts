@@ -192,6 +192,9 @@ export const uk = {
     formats: { projector: 'Проєктор', tv: 'Телевізор', hall: 'Великий зал' },
     formatPick: 'Формат екрана в залі',
     formatHint: 'Можна змінити й на самому екрані клавішею F',
+    soundOn: 'Звук увімкнено · M',
+    soundOff: 'Звук вимкнено · M',
+    soundUnlock: 'Натисніть будь-де, щоб увімкнути звук',
   },
 
   apiStatus: {

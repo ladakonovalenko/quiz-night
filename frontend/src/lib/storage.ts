@@ -49,6 +49,12 @@ export const screenFormat = {
   set: (format: string) => write('screen-format', format),
 }
 
+/** 'off' when the screen's sounds are muted. */
+export const screenSound = {
+  get: () => read<string>('screen-sound'),
+  set: (value: 'on' | 'off') => write('screen-sound', value),
+}
+
 // ---------- team ----------
 
 export interface TeamSession {
