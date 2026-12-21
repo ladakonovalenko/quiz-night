@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 
 import { getGame, getQuiz, rotateScreenToken } from '../../api/endpoints'
@@ -7,6 +7,7 @@ import type { Game, Question } from '../../api/types'
 import { useAuth, useHostToken } from '../../auth/context'
 import { ConnectionBadge, FatalMessage, GameErrorToast, JoinQr, Leaderboard, Timer } from '../../components/game'
 import { Badge, Button, Card, CopyButton, ErrorText } from '../../components/ui'
+import { PhaseSteps, ReviewPanel } from './ReviewPanel'
 import { useGame } from '../../game/context'
 import { pendingGroups } from '../../game/gameReducer'
 import { GameProvider } from '../../game/GameProvider'
@@ -14,7 +15,6 @@ import { errorText, t } from '../../i18n/uk'
 import { WS_URL } from '../../lib/config'
 import { screenTokens } from '../../lib/storage'
 import { gameSocketUrl, joinLink, screenLink } from '../../lib/urls'
-import type { AnswerGroup } from '../../realtime/protocol'
 
 /** Loads the game and the quiz (for correct answers), then opens the host socket. */
 export function HostGamePage() {
@@ -77,6 +77,7 @@ function HostGame({ game, questions }: { game: Game; questions: Map<number, Ques
         <span className="font-mono text-lg text-primary">{view.code}</span>
         <ConnectionBadge />
       </header>
+      <PhaseSteps />
 
       {view.phase === 'lobby' && <Lobby game={game} />}
       {view.phase !== 'lobby' && view.phase !== 'finished' && view.question && (
@@ -200,93 +201,6 @@ function QuestionPanel({ hostQuestion }: { hostQuestion: Question | undefined })
   )
 }
 
-// ---------- review ----------
-
-function ReviewPanel() {
-  const { view, send } = useGame()
-  const names = useMemo(() => new Map(view.teams.map((team) => [team.id, team.name])), [view.teams])
-
-  if (view.groups.length === 0) return <Card>{t.game.noAnswers}</Card>
-
-  return (
-    <Card className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-bold">{t.game.review}</h2>
-        <span className="text-sm text-muted">{t.game.pendingLeft(pendingGroups(view))}</span>
-      </div>
-      {view.groups.map((group) => (
-        <GroupRow
-          key={group.id}
-          group={group}
-          names={names}
-          judge={(payload) => send('host:judge', payload)}
-        />
-      ))}
-    </Card>
-  )
-}
-
-const verdictTone = { pending: 'muted', correct: 'success', incorrect: 'danger', mixed: 'primary' } as const
-
-function GroupRow({
-  group,
-  names,
-  judge,
-}: {
-  group: AnswerGroup
-  names: Map<number, string>
-  judge: (payload: Record<string, unknown>) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const border =
-    group.verdict === 'correct' ? 'border-success/60' : group.verdict === 'incorrect' ? 'border-danger/60' : 'border-border'
-
-  return (
-    <div className={`rounded-card border bg-surface-raised p-3 ${border}`}>
-      <div className="flex flex-wrap items-center gap-3">
-        <button type="button" className="flex-1 text-left" onClick={() => setOpen(!open)}>
-          <span className="text-lg font-semibold">«{group.representative}»</span>
-          <span className="ml-2 text-primary">×{group.count}</span>
-          {group.variants.length > 1 && (
-            <span className="ml-2 text-sm text-muted">
-              {group.variants
-                .slice(1)
-                .map((v) => `«${v.text}» ×${v.count}`)
-                .join(', ')}
-            </span>
-          )}
-        </button>
-        {group.likely_correct && <Badge tone="success">{t.game.likelyCorrect}</Badge>}
-        <Badge tone={verdictTone[group.verdict]}>{t.game.verdict[group.verdict]}</Badge>
-        <Button onClick={() => judge({ group_id: group.id, is_correct: true })}>✓ {t.game.accept}</Button>
-        <Button variant="danger" onClick={() => judge({ group_id: group.id, is_correct: false })}>
-          ✕
-        </Button>
-      </div>
-
-      {open && (
-        <ul className="mt-3 flex flex-col gap-1 border-t border-border pt-3 text-sm">
-          {group.variants.flatMap((variant) =>
-            variant.team_ids.map((teamId) => (
-              <li key={teamId} className="flex items-center gap-3">
-                <span className="flex-1">
-                  {names.get(teamId) ?? teamId} — <span className="text-muted">«{variant.text}»</span>
-                </span>
-                <button type="button" className="text-success" onClick={() => judge({ team_ids: [teamId], is_correct: true })}>
-                  ✓
-                </button>
-                <button type="button" className="text-danger" onClick={() => judge({ team_ids: [teamId], is_correct: false })}>
-                  ✕
-                </button>
-              </li>
-            )),
-          )}
-        </ul>
-      )}
-    </div>
-  )
-}
-
 // ---------- controls ----------
 
 function Controls() {
@@ -306,9 +220,12 @@ function Controls() {
     question_active: <Button onClick={() => send('host:close_question')}>{t.game.closeQuestion}</Button>,
     question_closed: <Button onClick={() => send('host:open_review')}>{t.game.openReview}</Button>,
     review: (
-      <Button onClick={() => send('host:reveal_answer')} disabled={pendingGroups(view) > 0}>
-        {t.game.reveal}
-      </Button>
+      <>
+        <Button onClick={() => send('host:reveal_answer')} disabled={pendingGroups(view) > 0}>
+          {t.game.reveal}
+        </Button>
+        {pendingGroups(view) > 0 && <span className="text-sm text-muted">{t.game.revealHint}</span>}
+      </>
     ),
     answer_revealed: (
       <>

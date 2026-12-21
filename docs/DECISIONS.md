@@ -84,3 +84,42 @@ The old `border` (about 1.6:1) stays for decorative dividers only; inputs and ou
 
 - On a phone the long placeholder of the game code field ("НАПРИКЛАД, K7M…") is cut off by the wide letter spacing.
 - Inputs use `outline-none` and show focus only by border colour; a visible focus ring is planned for the phone stage.
+
+## D-05 · Host review: group cards and keyboard (stage 2)
+
+**Decision.** The review is a list of cards, one per group of similar answers: number of teams, the main text,
+other spellings, team names (first 4, then "ще N"), and two large buttons (≥44 px). The chosen verdict button is
+filled and has `aria-pressed`, so the host sees and screen readers announce what was decided.
+A verdict can be changed until the answer is revealed: the engine (`_judge`) simply overwrites it, no new protocol needed.
+
+Keyboard: ↑/↓ (or J/K) choose a group, Y (or A) accepts, N (or D) rejects, Enter opens per-team judging.
+After Y/N the selection jumps to the next group that still needs a decision.
+
+**Why.**
+- The host judges under time pressure in a noisy room: one key per group is faster than aiming the mouse.
+- Keys are matched by `event.code` (the physical key), so Y and N work in the Ukrainian layout,
+  where `event.key` would be "н" and "т".
+- Shortcuts are ignored while typing in a field, with Ctrl/Cmd/Alt, and for a held-down key (no accidental series of verdicts).
+
+**Alternatives.** Swipe gestures (tablet only, easy to trigger by accident); a single "accept all likely correct" button
+(fast, but hides mistakes of the automatic grouping, which the host must see); Enter as "reveal answer"
+(rejected: one stray key would show the answer to the whole room).
+
+## D-06 · Question progress strip (stage 2)
+
+**Decision.** Above the question the host sees five steps: Question → Time up → Review → Reveal → Scoreboard,
+the current one filled with amber and marked `aria-current="step"`. Next to a disabled "Show answer" button a line
+explains why it is disabled.
+
+**Why.** Under pressure the host should not have to guess what comes next or why a button does not react.
+
+**Alternative.** Only the button labels (as before): less screen space, but no sense of where the evening is.
+
+## D-07 · Screen format (Projector / TV / Hall) moves to the projector stage
+
+**Decision.** The format switch will live on the projector page itself (and can be preset by a parameter in the
+screen link the host copies). It is not on the host screen yet.
+
+**Why.** All projector sizes are in `vh`; the format changes those sizes, so it belongs with the projector work.
+A host-side switch that changes nothing yet would only confuse. A switch sent through the server would need a
+protocol change, which the redesign avoids.
