@@ -17,20 +17,25 @@ the host has the final say on disputed answers.
 |---|---|---|
 | ![Lobby](docs/screenshots/03-screen-lobby.png) | ![Reveal](docs/screenshots/10-screen-reveal.png) | ![Podium](docs/screenshots/13-screen-podium.png) |
 
-> Screenshots come from an automated end-to-end run in headless Chrome (host, projector and two
-> phones playing a full game). The visual design is a first pass. All colors and fonts live in
-> one file, `frontend/src/theme/theme.css`.
+> Screenshots come from an automated end-to-end run in headless Chrome (host, projector and a
+> phone playing against five WebSocket bots). Design concept "Neon & Lion": dark bar theme, amber
+> neon accent, a lion mascot; every decision with reasons and alternatives is in
+> [docs/DECISIONS.md](docs/DECISIONS.md). All colors and fonts live in `frontend/src/theme/theme.css`.
 
 ## Features
 
 - **Host:** sign up and log in; a quiz editor (rounds, free-text questions, accepted variants, time,
-  points, explanation, ordering); a game lobby with room code, QR and projector link; a control panel
-  with timer, answer counter, **grouped review** (accept or reject a group, or single teams), reveal,
-  leaderboard and final.
-- **Teams (mobile-first):** join by code or QR, no registration, change the answer until the time is
-  up, see the result and place. They reconnect automatically after Wi-Fi drops.
-- **Projector:** lobby with QR, question with a big countdown and "answered 9 / 12", correct
-  answer, leaderboard with **FLIP** reorder animation, podium.
+  points, explanation, ordering); a game lobby with room code, QR and projector link (with the screen
+  format); a control panel with timer, answer counter, a question progress strip and **grouped review**:
+  accept or reject a group, or single teams, with the mouse or the keyboard (Y / N / ↑↓, any layout).
+- **Teams (mobile-first):** join by code or QR, no registration, controls in the thumb zone, change the
+  answer until the time is up, see the result and place. They reconnect automatically after Wi-Fi drops,
+  and an answer sent while offline waits in a queue and goes out after reconnecting.
+- **Projector:** lobby with QR, question with a big countdown and "answered 9 / 12", the correct answer
+  lighting up, leaderboard with **FLIP** reorder animation and ▲▼ place changes, podium; formats
+  Projector / TV / Hall (F), synthesized sounds that can be muted (M).
+- **Languages and accessibility:** Ukrainian and English (UK · EN switch, L on the projector); WCAG 2.2 AA
+  contrast checked by a test, a visible focus ring, targets ≥ 44 px, "reduce motion" respected.
 - **Reliability:** the same countdown on every device (clock offset via ping/pong); games survive
   a server restart; several server instances can share a game (Redis).
 
@@ -194,11 +199,11 @@ docker compose up -d postgres redis
 cd backend
 pip install -r requirements-dev.txt
 ruff check . ../scripts; mypy app ../scripts
-pytest                                     # 812 tests (5 skip by design: memory-only / Redis-only)
+pytest                                     # 813 tests (5 skip by design: memory-only / Redis-only)
 pytest --cov=app                           # the same + coverage report, fails below 95 %
 
 cd ../frontend
-npm run typecheck; npm run lint; npm test; npm run build   # 106 tests
+npm run typecheck; npm run lint; npm test; npm run build   # 178 tests
 npm run test:coverage                                      # the same + coverage report
 ```
 
@@ -206,20 +211,20 @@ npm run test:coverage                                      # the same + coverage
 |---|---|---|
 | `backend/tests/engine` | 545 | every command × role × phase, the deadline at ±1 ms, timers, scoring and places, role filtering, normalization and grouping (Ukrainian cases), team-name rules — pure, < 1 s |
 | `backend/tests/ws` | 99 | WebSocket scenarios, most of them run on both the **memory and Redis** backends: full game, auth close codes, reconnects, permissions, timers, late teams, protocol errors, rate limits, server restart, Redis losing its data mid-question, two instances, connection limits, accidents after a commit (a failed save, a stale store, a dead timer claimer, a failed close), two tabs of one team answering at once; **the state rebuilt from PostgreSQL equals the live state after every command**; plus the demo quiz from `scripts/seed.py` played through all 10 questions |
-| `backend/tests/api` + others | 168 | REST (ownership: 15 foreign requests → 404), one error format, look-alike and invisible team names, security, config, migrations ≡ models, Redis lock (with watchdog)/store/pub-sub, codec, 30 simultaneous answers, a client leaving mid-snapshot |
-| `frontend` (vitest) | 106 | reducer, clock sync, reconnect backoff, WebSocket client with fake socket and timers (send queue), URL helpers, HTTP error mapping, the countdown hook, length counted like the server (emoji); **the team's phone end to end** with Testing Library (join → wait → answer → change → result → place, reconnect, expired token) over a fake WebSocket |
+| `backend/tests/api` + others | 169 | REST (ownership: 15 foreign requests → 404), one error format, look-alike and invisible team names, security, config, migrations ≡ models, Redis lock (with watchdog)/store/pub-sub, codec, 30 simultaneous answers, a client leaving mid-snapshot |
+| `frontend` (vitest) | 178 | reducer, clock sync, reconnect backoff, WebSocket client with fake socket and timers (send queue), URL helpers, HTTP error mapping, the countdown hook, length counted like the server (emoji); **the team's phone end to end** with Testing Library (join → wait → answer → change → result → place, reconnect, expired token, offline answer queue) over a fake WebSocket; the host's review panel (clicks and keyboard); screen formats, sounds (fake Web Audio), scoreboard place changes; WCAG contrast of the palette; both languages have the same keys and parameters |
 
 Checked **manually during development** (no scripts for these in the repo yet, see [Roadmap](#roadmap)):
 - **Mutation checks:** critical lines were broken by hand (deadline `>=` → `>`, ownership filter,
   audience filter, game lock…) to confirm the tests fail.
-- **End-to-end runs** in headless Chrome (four browser contexts playing a full game).
+- **End-to-end runs** in headless Chrome (host, projector and phone contexts plus WebSocket bots), in both languages.
 - **A production smoke test** of `start.sh` with `APP_ENV=prod`.
 
 CI (GitHub Actions) runs everything on every push and pull request, with real PostgreSQL and Redis
 services, plus `mypy` type checking of the backend. Backend coverage is about 98 % (lines and branches); CI fails below 95 %. In CI the Redis
 tests cannot be skipped (`REQUIRE_REDIS=1`): if Redis is missing they fail instead of silently passing.
-Frontend coverage is about 48 % of lines: the game logic, the socket client and the team's screens are
-tested; the host and projector screens are not yet (no threshold in CI for now).
+Frontend coverage is about 58 % of lines: the game logic, the socket client, the team's screens and the
+host's review panel are tested; most projector views and the quiz editor are not yet (no threshold in CI for now).
 
 ## Load test
 
@@ -322,14 +327,13 @@ scripts/             seed.py, load_test.py
 Engineering:
 - an end-to-end test script (Playwright) in the repo and in CI, instead of manual runs;
 - automated mutation testing (e.g. mutmut) instead of manual mutation checks;
-- tests for the host and projector screens (the team's phone is covered);
+- tests for the projector views and the quiz editor (the team's phone and the host's review are covered);
 - `mypy --strict` (today: every function is checked, but not every type is required);
 - a frontend service in `docker-compose`, so the whole stack starts with one command;
 - a way for clients on other instances to catch up if Redis is down for longer than a publish
   retry (today they get the change with their next snapshot).
 
 Not in the MVP, planned:
-- design based on Figma mockups;
 - photo and audio questions (Cloudinary);
 - seasons and ratings across games;
 - corporate mode;
@@ -346,7 +350,9 @@ The project doubles as a learning log: every stage has a detailed write-up in Uk
 (game cursor in PostgreSQL, fencing, connection limits, guard tests, UI tests, and how coverage
 numbers can mislead) are in [docs/learning/08-post-audit-fixes.md](docs/learning/08-post-audit-fixes.md);
 the hardening after the second audit (look-alike team names, recovery after a failed save, timers that
-cannot get lost) is in [docs/learning/09-hardening.md](docs/learning/09-hardening.md).
+cannot get lost) is in [docs/learning/09-hardening.md](docs/learning/09-hardening.md); the redesign
+(offline answer queue, keyboard review, screen formats, sounds without files, live language switch) is in
+[docs/learning/10-redesign.md](docs/learning/10-redesign.md).
 
 ## Author
 
