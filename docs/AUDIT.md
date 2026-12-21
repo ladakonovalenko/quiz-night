@@ -264,7 +264,7 @@ notepad .env
 
 > ⚠️ `.env` **ніколи** не комітиться (він у `.gitignore`). На Render і Vercel змінні вписуються в їхній панелі, не в код.
 
-Змінні для Render (лише назви, значення — у панелі Render): `APP_ENV=prod`, `JWT_SECRET`, `DATABASE_URL`, `REDIS_URL`, `STATE_STORE=redis`, `FRONTEND_ORIGIN=https://<твій-домен>.vercel.app`, `RUN_MIGRATIONS=1` (лише безкоштовний план). Для Vercel: `VITE_API_URL=https://<твій-сервіс>.onrender.com`.
+Змінні для Render (лише назви, значення — у панелі Render): `APP_ENV=prod`, `JWT_SECRET`, `DATABASE_URL`, `REDIS_URL`, `STATE_STORE=redis`, `FRONTEND_ORIGIN=https://<твій-домен>.vercel.app` (точно як у браузері, інакше WebSocket закриється з 4403), `TRUSTED_PROXY_HOPS=1`, `RUN_MIGRATIONS=1` (лише безкоштовний план). Для Vercel: `VITE_API_URL=https://<твій-сервіс>.onrender.com`.
 
 ### 7.3. Запуск бази й Redis
 
@@ -296,7 +296,17 @@ Get-Item "backups/quiz-$stamp.dump"
 - **Що має бути:** файл `backups\quiz-…dump` розміром більше 0 байт.
 - **При помилці:** «database "quiz" does not exist» → база ще не створена (перший запуск), копіювати нічого. Папка `backups/` уже в `.gitignore`, тож копії не потраплять у git.
 
-Для **Render** (ззовні, потрібна «External Database URL» з панелі Render; встав її сама, не в чат):
+**Найпростіше — скрипт** (локальна база або Render; URL вводиться приховано, копія перевіряється, старі видаляються):
+
+```powershell
+Set-Location C:\dev\quiz-night
+python scripts\backup.py --keep 8
+```
+
+- **Що має бути:** `OK: …\backups\quiz-YYYYMMDD-HHMMSS.dump (… KB, 8 tables with data)`.
+- **При помилці:** «Neither pg_dump nor docker was found» → запусти Docker Desktop. «password authentication failed» → перевір URL (для Render — External Database URL).
+
+Вручну через Docker, для **Render** (ззовні, потрібна «External Database URL» з панелі Render; встав її сама, не в чат):
 
 ```powershell
 $env:PGURL = Read-Host "External Database URL"
