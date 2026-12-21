@@ -140,7 +140,7 @@ function AnswerForm() {
               placeholder={t.play.answerPlaceholder}
               autoComplete="off"
               enterKeyHint="send"
-              className="rounded-card border border-border bg-bg px-4 py-3 text-lg outline-none focus:border-primary"
+              className="rounded-card border border-border-strong bg-bg px-4 py-3 text-lg outline-none focus:border-primary"
               value={text}
               // Not maxLength: it counts "🐱" as 2 (see lib/text.ts).
               onChange={(e) => setText(limitChars(e.target.value, LIMITS.answer))}

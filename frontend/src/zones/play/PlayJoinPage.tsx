@@ -52,7 +52,7 @@ export function PlayJoinPage() {
           autoCapitalize="characters"
           autoComplete="off"
           maxLength={8}
-          className="rounded-card border border-border bg-bg px-3 py-3 text-center font-mono text-2xl tracking-[0.3em] uppercase outline-none focus:border-primary"
+          className="rounded-card border border-border-strong bg-bg px-3 py-3 text-center font-mono text-2xl tracking-[0.3em] uppercase outline-none focus:border-primary"
           value={code}
           onChange={(e) => setCode(e.target.value)}
         />

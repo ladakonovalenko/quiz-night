@@ -9,7 +9,7 @@ type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 const variants: Record<Variant, string> = {
   primary: 'bg-primary text-primary-contrast hover:brightness-110',
-  secondary: 'border border-border bg-surface-raised text-text hover:border-primary',
+  secondary: 'border border-border-strong bg-surface-raised text-text hover:border-primary',
   danger: 'border border-danger/60 text-danger hover:bg-danger/10',
   ghost: 'text-muted hover:text-text',
 }
@@ -41,7 +41,7 @@ export function Field({
     <label className="flex flex-col gap-1.5">
       <span className="text-sm text-muted">{label}</span>
       <input
-        className="rounded-card border border-border bg-bg px-3 py-2.5 text-text outline-none focus:border-primary"
+        className="rounded-card border border-border-strong bg-bg px-3 py-2.5 text-text outline-none focus:border-primary"
         {...props}
       />
       {hint && <span className="text-xs text-muted">{hint}</span>}
@@ -57,7 +57,7 @@ export function TextArea({
     <label className="flex flex-col gap-1.5">
       <span className="text-sm text-muted">{label}</span>
       <textarea
-        className="min-h-20 rounded-card border border-border bg-bg px-3 py-2.5 text-text outline-none focus:border-primary"
+        className="min-h-20 rounded-card border border-border-strong bg-bg px-3 py-2.5 text-text outline-none focus:border-primary"
         {...props}
       />
     </label>

@@ -5,20 +5,25 @@
  * Each --color-* becomes a Tailwind utility: --color-primary -> bg-primary, text-primary...
  * Replace the values with the Figma palette later; components stay untouched.
  */
+/* Concept 1 "Neon & Lion": dark bar, amber neon line, lilac second accent.
+ * Contrast pairs are checked by theme.contrast.test.ts (WCAG 2.2 AA). */
 @theme {
-  --color-bg: #0f1020;
-  --color-surface: #1a1b2e;
-  --color-surface-raised: #24263d;
-  --color-border: #34364f;
-  --color-text: #f4f4f8;
-  --color-muted: #9a9cb5;
-  --color-primary: #ffb020;
-  --color-primary-contrast: #1a1200;
-  --color-success: #2ecc71;
-  --color-danger: #ff5a5f;
+  --color-bg: #0d0b14;
+  --color-surface: #17131f;
+  --color-surface-raised: #221c2e;
+  --color-border: #3a3049;
+  /* Borders of inputs and other controls: needs 3:1 against surfaces (WCAG 1.4.11). */
+  --color-border-strong: #7d6f92;
+  --color-text: #fff7ec;
+  --color-muted: #b4a9c4;
+  --color-primary: #ffb627;
+  --color-primary-contrast: #1b1200;
+  --color-accent: #c4a3ff;
+  --color-success: #3ddc97;
+  --color-danger: #ff5c7a;
 
-  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-display: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Manrope Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Unbounded Variable', 'Manrope Variable', 'Segoe UI', system-ui, sans-serif;
 
   --radius-card: 1rem;
 }
