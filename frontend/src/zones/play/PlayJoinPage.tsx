@@ -38,7 +38,7 @@ export function PlayJoinPage() {
 
   return (
     <Card className="mt-8 flex flex-col gap-5">
-      <h1 className="text-2xl font-bold">{t.play.title}</h1>
+      <h1 className="font-display text-2xl font-bold">{t.play.title}</h1>
 
       {saved && (
         <Button onClick={() => navigate(`/play/${cleanCode}/game`)}>{t.play.continueAs(saved.name)}</Button>
@@ -47,12 +47,13 @@ export function PlayJoinPage() {
       <form className="flex flex-col gap-4" onSubmit={submit}>
         <Field
           label={t.play.codeLabel}
+          hint={t.play.codeHint}
           placeholder={t.play.codePlaceholder}
           required
           autoCapitalize="characters"
           autoComplete="off"
           maxLength={8}
-          className="rounded-card border border-border-strong bg-bg px-3 py-3 text-center font-mono text-2xl tracking-[0.3em] uppercase outline-none focus:border-primary"
+          className="rounded-card border border-border-strong bg-bg px-3 py-3 text-center font-mono text-2xl tracking-[0.3em] uppercase focus:border-primary"
           value={code}
           onChange={(e) => setCode(e.target.value)}
         />
@@ -65,7 +66,7 @@ export function PlayJoinPage() {
           onChange={(e) => setName(limitChars(e.target.value, LIMITS.teamName))}
         />
         <ErrorText>{error}</ErrorText>
-        <Button type="submit" disabled={busy || cleanCode.length !== 6 || !name.trim()}>
+        <Button type="submit" className="min-h-14 font-display text-lg" disabled={busy || cleanCode.length !== 6 || !name.trim()}>
           {saved ? t.play.otherTeam : t.play.join}
         </Button>
       </form>

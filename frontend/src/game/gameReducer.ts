@@ -24,6 +24,7 @@ export interface MyAnswerView {
 
 export interface GameView {
   ready: boolean // false until the first snapshot
+  synced: boolean // true after a snapshot on the current connection: the view is not stale
   connection: ConnectionStatus
   role: Snapshot['role'] | null
   code: string
@@ -56,6 +57,7 @@ export type GameAction =
 
 export const initialGameView: GameView = {
   ready: false,
+  synced: false,
   connection: 'connecting',
   role: null,
   code: '',
@@ -83,6 +85,7 @@ export function fromSnapshot(snapshot: Snapshot, connection: ConnectionStatus): 
   return {
     ...initialGameView,
     ready: true,
+    synced: true,
     connection,
     role: snapshot.role,
     code: snapshot.game.code,
@@ -113,7 +116,8 @@ export function fromSnapshot(snapshot: Snapshot, connection: ConnectionStatus): 
 export function gameReducer(state: GameView, action: GameAction): GameView {
   switch (action.type) {
     case 'connection':
-      return { ...state, connection: action.status }
+      // A new or lost connection: the view may be stale until the server sends a fresh snapshot.
+      return { ...state, connection: action.status, synced: false }
     case 'dismissError':
       return { ...state, lastError: null, lastRejection: null }
     case 'server':

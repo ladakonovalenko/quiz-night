@@ -123,3 +123,66 @@ screen link the host copies). It is not on the host screen yet.
 **Why.** All projector sizes are in `vh`; the format changes those sizes, so it belongs with the projector work.
 A host-side switch that changes nothing yet would only confuse. A switch sent through the server would need a
 protocol change, which the redesign avoids.
+
+## D-08 · Team phone: controls under the thumb (stage 3)
+
+**Decision.** During a question the text and timer stay at the top; the answer field and the "Send" button sit in
+the lower part of the screen (a sticky card, 56 px tall controls). The layout uses `100dvh` and the iPhone safe area,
+so the button is not hidden behind the browser bar or the home indicator. Inputs use 18 px text (iOS does not zoom in).
+
+**Why.** People hold a phone in one hand with a drink in the other; the lower third is what the thumb reaches.
+
+**Alternative.** Field right under the question (as before): fine on small phones, a long stretch on big ones.
+
+## D-09 · Offline answers wait in a queue (stage 3)
+
+**Decision.** If the socket is not open when a team presses "Send", the answer is kept and shown as
+"waits in the queue"; it is sent automatically after reconnecting. It is sent only after the fresh snapshot of the
+new connection arrives (`GameView.synced`), so a phone never acts on a stale view. If the question ended meanwhile,
+the answer is dropped and the team is told so on the "Time's up" card.
+
+**Why.** Bar Wi-Fi drops for a few seconds all the time; losing a typed answer is the worst experience on a phone.
+Waiting for the snapshot avoids sending an answer to a question that is already closed.
+
+**Limits.** The queue lives in memory: reloading the page while offline loses it (the server still keeps
+any answer that did arrive). In a real Chromium run with emulated offline the existing socket stayed half-open,
+so the browser delivered the message itself after the network came back; the queue path is covered by unit tests
+(`answerQueue.test.ts`, offline cases in `PlayGamePage.test.tsx`).
+
+**Alternatives.** Service worker with background sync (heavier, needs HTTPS and more testing for little gain here);
+sending over REST as a fallback (needs a new endpoint, i.e. a backend change).
+
+## D-10 · Accessibility basics on all screens (stage 3)
+
+**Decision.** One visible focus ring for every control (`:focus-visible`, 3 px lilac); `outline-none` removed
+everywhere. Field hints are linked with `aria-describedby` and are not part of the field's name.
+Lion pictures are decorative (`alt=""`): the text next to them always says the same thing.
+
+**Why.** WCAG 2.2: 2.4.7 Focus Visible, 2.4.11 Focus Not Obscured, 1.3.1 Info and Relationships.
+
+## D-11 · Screen format: Projector / TV / Hall (stage 4)
+
+**Decision.** Every projector text size is `calc(Nvh * var(--s))`. The format sets `--s` and the frame padding:
+Projector 1.0 (default), TV 0.92 with thinner margins, Hall 1.2 with secondary lines hidden (`hall:` variant).
+The host picks the format in the lobby and it goes into the screen link (`#t=…&f=hall`); on the screen itself
+F switches formats and the choice is remembered on that device.
+
+**Why.** The person who sets up the room knows the screen; no server or protocol change is needed.
+The format stays in the fragment, like the token, so it never reaches server logs.
+
+**Alternative.** A host-side switch sent through the server to the screen (live, but a protocol change).
+
+## D-12 · Projector motion and the scoreboard (stage 4)
+
+**Decision.**
+- The correct answer appears with a short "light up" (scale + blur, 700 ms); the lion cheers if anyone was right.
+- The last 5 seconds of the timer pulse; big numbers have a soft neon glow.
+- Scoreboard rows slide to their new places (FLIP, already there) and show ▲/▼ with the number of places moved.
+  Previous places are rebuilt from the data (score − points of this question), so arrows also appear when the
+  scoreboard opens fresh or the screen reconnects. After the first question no arrows are shown (everyone was at zero).
+- With "reduce motion" in the OS every animation and transition ends at once (global rule in `theme.css`).
+
+**Found while testing.** The first version remembered places between renders; in the real run the scoreboard
+is a new component every time it opens, so no arrows ever appeared. Rebuilding from the data fixed it.
+
+**Alternative.** Sending previous places from the server (exact for every case, but a protocol change).

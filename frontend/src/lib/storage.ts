@@ -41,6 +41,14 @@ export const screenTokens = {
   set: (gameId: number, token: string) => write(`screen-token:${gameId}`, token),
 }
 
+// ---------- screen ----------
+
+/** The room display remembers its format (Projector / TV / Hall) between games. */
+export const screenFormat = {
+  get: () => read<string>('screen-format'),
+  set: (format: string) => write('screen-format', format),
+}
+
 // ---------- team ----------
 
 export interface TeamSession {

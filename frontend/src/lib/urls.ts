@@ -33,8 +33,9 @@ export function gameSocketUrl(wsBase: string, code: string, credentials: SocketC
  * Link for the projector. The token goes into the #fragment: browsers never send
  * the fragment to a server, so it does not end up in hosting logs.
  */
-export function screenLink(origin: string, code: string, screenToken: string): string {
-  return `${origin}/screen/${code}#t=${encodeURIComponent(screenToken)}`
+export function screenLink(origin: string, code: string, screenToken: string, format?: string): string {
+  const base = `${origin}/screen/${code}#t=${encodeURIComponent(screenToken)}`
+  return format ? `${base}&f=${encodeURIComponent(format)}` : base
 }
 
 export function readScreenToken(hash: string): string | null {

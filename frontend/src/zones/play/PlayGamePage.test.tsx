@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // The team's phone, end to end inside the browser: real router, provider, socket client,
 // reducer and markup. Only the network is fake: a WebSocket the test speaks through.
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -282,5 +282,52 @@ describe('PlayGamePage', () => {
     expect(screen.queryByText(t.play.sessionLost)).toBeNull()
     expect(teamSessions.get(CODE)).not.toBeNull()
     expect(screen.getByText(t.common.loading)).toBeTruthy() // waiting to reconnect
+  })
+
+  describe('offline answers', () => {
+    beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }))
+    afterEach(() => vi.useRealTimers())
+
+    function goOfflineAndAnswer(text: string) {
+      renderAt(`/play/${CODE}/game`)
+      serverOpens()
+      server({ type: 'snapshot', payload: lobbySnapshot() })
+      startQuestion()
+      serverCloses(1006) // the bar's Wi-Fi drops
+      expect(screen.getByText(t.play.offline)).toBeTruthy()
+      fireEvent.change(screen.getByLabelText(t.play.yourAnswer), { target: { value: text } })
+      fireEvent.click(screen.getByRole('button', { name: t.play.send }))
+      expect(screen.getByText(t.play.queued(text))).toBeTruthy()
+      const offlineSocket = socket()
+      act(() => {
+        vi.advanceTimersByTime(30_000) // the reconnect backoff
+      })
+      expect(socket()).not.toBe(offlineSocket)
+      serverOpens()
+    }
+
+    function questionSnapshot(phase: 'question_active' | 'review'): Snapshot {
+      const now = Date.now()
+      return {
+        ...lobbySnapshot(),
+        game: { ...lobbySnapshot().game, phase },
+        question: QUESTION,
+        timer: phase === 'question_active' ? { ends_at: now + 10_000, server_now: now, remaining_ms: 10_000 } : null,
+      }
+    }
+
+    it('sends the queued answer after reconnecting, once the fresh snapshot arrives', () => {
+      goOfflineAndAnswer('Франко')
+      expect(answersSent()).toHaveLength(0) // the old view may be stale: wait for the snapshot
+      server({ type: 'snapshot', payload: questionSnapshot('question_active') })
+      expect(answersSent()).toEqual([{ type: 'submit_answer', payload: { question_id: QUESTION.id, text: 'Франко' } }])
+    })
+
+    it('tells the team when the connection came back too late', () => {
+      goOfflineAndAnswer('Франко')
+      server({ type: 'snapshot', payload: questionSnapshot('review') })
+      expect(answersSent()).toHaveLength(0)
+      expect(screen.getByText(t.play.queueDropped)).toBeTruthy()
+    })
   })
 })

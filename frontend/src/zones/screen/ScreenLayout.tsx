@@ -1,11 +1,56 @@
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
 
-/** Projector zone: full viewport, content kept inside a 16:9 frame. */
+import { t } from '../../i18n/uk'
+import { screenFormat } from '../../lib/storage'
+import { FORMAT_STYLE, initialFormat, nextFormat, type ScreenFormat } from './format'
+
+/**
+ * Projector zone: full viewport, content kept inside a 16:9 frame.
+ * The format (Projector / TV / Hall) sets --s, which every vh text size is multiplied by.
+ * F switches the format on the screen itself.
+ */
 export function ScreenLayout() {
+  const [format, setFormat] = useState<ScreenFormat>(() => initialFormat(window.location.hash, screenFormat.get()))
+  const [announce, setAnnounce] = useState(false)
+
+  useEffect(() => {
+    screenFormat.set(format)
+  }, [format])
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.code !== 'KeyF' || event.ctrlKey || event.metaKey || event.altKey) return
+      setFormat((f) => nextFormat(f))
+      setAnnounce(true)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  useEffect(() => {
+    if (!announce) return
+    const timer = window.setTimeout(() => setAnnounce(false), 2500)
+    return () => window.clearTimeout(timer)
+  }, [announce, format])
+
+  const { scale, pad } = FORMAT_STYLE[format]
   return (
     <div className="flex h-screen w-screen items-center justify-center overflow-hidden bg-black">
-      <div className="flex aspect-video max-h-full w-full max-w-[calc(100vh*16/9)] flex-col items-center justify-center bg-bg p-[4vh]">
+      <div
+        data-format={format}
+        style={{ '--s': scale, padding: `${pad}vh` } as CSSProperties}
+        className="relative flex aspect-video max-h-full w-full max-w-[calc(100vh*16/9)] flex-col items-center justify-center bg-bg"
+      >
         <Outlet />
+        <p
+          role="status"
+          className={`absolute bottom-[2vh] left-1/2 -translate-x-1/2 rounded-full bg-surface-raised px-[2vh] py-[0.8vh] text-[2vh] transition-opacity ${
+            announce ? 'opacity-100' : 'opacity-0'
+          }`}
+        >
+          {t.screen.format(t.screen.formats[format])}
+        </p>
       </div>
     </div>
   )

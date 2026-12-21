@@ -38,6 +38,25 @@
   body {
     @apply bg-bg text-text font-sans antialiased;
   }
+
+  /* One visible focus ring for every control (WCAG 2.4.7 / 2.4.11). Keyboard only: no ring on tap. */
+  :focus-visible {
+    outline: 3px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+/* Screen format "Hall": hide secondary lines (`hall:hidden`). */
+@custom-variant hall (&:where([data-format='hall'] *));
+
+/* Projector text scale: --s is set by the screen format (Projector / TV / Hall). */
+:root {
+  --s: 1;
+}
+
+/* Neon glow for big amber numbers on dark screens. */
+@utility neon {
+  text-shadow: 0 0 0.35em color-mix(in srgb, var(--color-primary) 55%, transparent);
 }
 
 /* A team appearing in the lobby on the projector. */
@@ -49,6 +68,30 @@
   to {
     transform: scale(1);
     opacity: 1;
+  }
+}
+
+/* The correct answer lights up on the projector. */
+@keyframes reveal {
+  0% {
+    transform: scale(0.85);
+    opacity: 0;
+    filter: blur(6px);
+  }
+  60% {
+    transform: scale(1.04);
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* Last seconds of the timer. */
+@keyframes urgent {
+  50% {
+    opacity: 0.55;
   }
 }
 
