@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { GameSocket, type ConnectionStatus } from './GameSocket'
+import type { ServerMessage } from './protocol'
+
+/** A fake WebSocket the test controls by hand. */
+class FakeSocket {
+  static instances: FakeSocket[] = []
+  readyState = 0 // CONNECTING
+  sent: string[] = []
+  onopen: (() => void) | null = null
+  onmessage: ((event: { data: string }) => void) | null = null
+  onclose: ((event: { code: number; reason: string }) => void) | null = null
+
+  url: string
+
+  constructor(url: string) {
+    this.url = url
+    FakeSocket.instances.push(this)
+  }
+
+  send(data: string) {
+    this.sent.push(data)
+  }
+
+  close() {
+    this.readyState = 3
+  }
+
+  // helpers for the test
+  serverOpens() {
+    this.readyState = 1
+    this.onopen?.()
+  }
+
+  serverSends(message: ServerMessage) {
+    this.onmessage?.({ data: JSON.stringify(message) })
+  }
+
+  serverCloses(code: number, reason = '') {
+    this.readyState = 3
+    this.onclose?.({ code, reason })
+  }
+}
+
+function makeSocket(now = () => Date.now()) {
+  const statuses: ConnectionStatus[] = []
+  const messages: ServerMessage[] = []
+  const fatal: { kind: string; code: number }[] = []
+  const socket = new GameSocket({
+    url: 'ws://test/ws/games/ABC',
+    onMessage: (m) => messages.push(m),
+    onStatus: (s) => statuses.push(s),
+    onFatal: (kind, code) => fatal.push({ kind, code }),
+    createSocket: (url) => new FakeSocket(url) as unknown as WebSocket,
+    now,
+  })
+  return { socket, statuses, messages, fatal }
+}
+
+const latest = () => FakeSocket.instances.at(-1)!
+
+beforeEach(() => {
+  FakeSocket.instances = []
+  vi.useFakeTimers()
+  vi.spyOn(Math, 'random').mockReturnValue(0) // no jitter: predictable delays
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('GameSocket', () => {
+  it('connects, pings on open and passes messages through', () => {
+    const { socket, statuses, messages } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+
+    expect(statuses).toEqual(['connecting', 'open'])
+    expect(JSON.parse(latest().sent[0]!)).toEqual({ type: 'ping', payload: {} })
+
+    latest().serverSends({ type: 'answers_count', payload: { submitted: 1, total: 3 } })
+    expect(messages).toHaveLength(1)
+  })
+
+  it('reconnects with growing delays after network drops', () => {
+    const { socket, statuses } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+
+    latest().serverCloses(1006)
+    expect(statuses.at(-1)).toBe('reconnecting')
+    expect(FakeSocket.instances).toHaveLength(1)
+
+    vi.advanceTimersByTime(499)
+    expect(FakeSocket.instances).toHaveLength(1)
+    vi.advanceTimersByTime(1) // 500 ms: second attempt
+    expect(FakeSocket.instances).toHaveLength(2)
+
+    latest().serverCloses(1006) // fails again before opening
+    vi.advanceTimersByTime(999)
+    expect(FakeSocket.instances).toHaveLength(2)
+    vi.advanceTimersByTime(1) // 1000 ms: third attempt
+    expect(FakeSocket.instances).toHaveLength(3)
+
+    latest().serverOpens() // back online: the delay resets
+    expect(statuses.at(-1)).toBe('open')
+    latest().serverCloses(1006)
+    vi.advanceTimersByTime(500)
+    expect(FakeSocket.instances).toHaveLength(4)
+  })
+
+  it('stops for good on an invalid token', () => {
+    const { socket, statuses, fatal } = makeSocket()
+    socket.connect()
+    latest().serverCloses(4401, 'Invalid team token')
+
+    vi.advanceTimersByTime(60_000)
+    expect(FakeSocket.instances).toHaveLength(1)
+    expect(statuses.at(-1)).toBe('closed')
+    expect(fatal).toEqual([{ kind: 'unauthorized', code: 4401 }])
+  })
+
+  it('does not reconnect after close() is called', () => {
+    const { socket } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+    socket.close()
+    latest().serverCloses(1000)
+
+    vi.advanceTimersByTime(60_000)
+    expect(FakeSocket.instances).toHaveLength(1)
+  })
+
+  it('estimates the clock offset from ping/pong', () => {
+    let now = 1_000
+    const { socket } = makeSocket(() => now)
+    socket.connect()
+    latest().serverOpens() // ping sent at 1000
+    now = 1_100 // pong arrives 100 ms later; server said 6_050
+    latest().serverSends({ type: 'pong', payload: { server_now: 6_050 } })
+
+    expect(socket.clockOffset).toBe(5_000)
+  })
+
+  it('send() returns false while disconnected', () => {
+    const { socket } = makeSocket()
+    socket.connect()
+    expect(socket.send('ping')).toBe(false)
+  })
+})
+
+describe('GameSocket outgoing throttle', () => {
+  it('sends a burst of 4 at once and queues the rest instead of dropping them', () => {
+    const { socket } = makeSocket()
+    socket.connect()
+    latest().serverOpens() // the opening ping uses 1 of 4 tokens
+    const sent = () => latest().sent.length
+
+    for (let i = 0; i < 6; i++) expect(socket.send('host:judge', { team_ids: [i], is_correct: true })).toBe(true)
+    expect(sent()).toBe(4) // ping + 3 judges right away
+
+    vi.advanceTimersByTime(250) // one token per 250 ms
+    expect(sent()).toBe(5)
+    vi.advanceTimersByTime(250)
+    expect(sent()).toBe(6)
+    vi.advanceTimersByTime(250)
+    expect(sent()).toBe(7) // all 6 judges delivered, in order
+    const judged = latest().sent.slice(1).map((raw) => JSON.parse(raw).payload.team_ids[0])
+    expect(judged).toEqual([0, 1, 2, 3, 4, 5])
+  })
+
+  it('never sends more than 4 messages in any second', () => {
+    const { socket } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+    for (let i = 0; i < 20; i++) socket.send('ping')
+
+    for (let second = 0; second < 5; second++) {
+      const before = latest().sent.length
+      vi.advanceTimersByTime(1000)
+      expect(latest().sent.length - before).toBeLessThanOrEqual(4)
+    }
+  })
+
+  it('drops queued clicks when the connection is lost', () => {
+    const { socket } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+    for (let i = 0; i < 10; i++) socket.send('host:next')
+    const first = latest()
+    const sentBeforeDrop = first.sent.length
+
+    first.serverCloses(1006)
+    vi.advanceTimersByTime(10_000)
+    expect(first.sent.length).toBe(sentBeforeDrop) // nothing replayed into a dead socket
+  })
+})

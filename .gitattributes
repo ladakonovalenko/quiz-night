@@ -1,0 +1,7 @@
+# Store text files with LF in git, even when committed from Windows.
+# Prevents "\r" errors in shell commands inside Linux containers and CI.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary

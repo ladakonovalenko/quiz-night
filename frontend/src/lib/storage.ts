@@ -1,0 +1,57 @@
+// localStorage with a prefix and safe fallbacks (private mode can throw).
+
+const PREFIX = 'quiz-night:'
+
+function read<T>(key: string): T | null {
+  try {
+    const raw = localStorage.getItem(PREFIX + key)
+    return raw ? (JSON.parse(raw) as T) : null
+  } catch {
+    return null
+  }
+}
+
+function write(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(PREFIX + key, JSON.stringify(value))
+  } catch {
+    // Storage full or blocked: the app still works, just without memory.
+  }
+}
+
+function remove(key: string): void {
+  try {
+    localStorage.removeItem(PREFIX + key)
+  } catch {
+    // ignore
+  }
+}
+
+// ---------- host ----------
+
+export const hostToken = {
+  get: () => read<string>('host-token'),
+  set: (token: string) => write('host-token', token),
+  clear: () => remove('host-token'),
+}
+
+/** Screen tokens are shown by the API only once, so the host's browser keeps them. */
+export const screenTokens = {
+  get: (gameId: number) => read<string>(`screen-token:${gameId}`),
+  set: (gameId: number, token: string) => write(`screen-token:${gameId}`, token),
+}
+
+// ---------- team ----------
+
+export interface TeamSession {
+  token: string
+  teamId: number
+  name: string
+}
+
+/** One team session per game code: reconnects after closing the browser. */
+export const teamSessions = {
+  get: (code: string) => read<TeamSession>(`team:${code.toUpperCase()}`),
+  set: (code: string, session: TeamSession) => write(`team:${code.toUpperCase()}`, session),
+  clear: (code: string) => remove(`team:${code.toUpperCase()}`),
+}

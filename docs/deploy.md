@@ -1,0 +1,163 @@
+# Деплой Quiz Night
+
+Схема: **backend** (FastAPI + WebSocket) на **Render** — це постійний процес, бо Vercel не тримає WebSocket-з'єднання. Поруч на Render живуть **Postgres** і **Key Value** (Redis-сумісне сховище). **Frontend** (статичний Vite-білд) розміщується на **Vercel**.
+
+```mermaid
+flowchart LR
+    U["Телефони · ноутбук · проєктор"] -- HTTPS --> V["Vercel<br/>frontend (static)"]
+    U -- "HTTPS + WSS" --> W["Render Web Service<br/>backend (Docker)"]
+    W -- "internal URL" --> PG[("Render Postgres")]
+    W -- "internal URL" --> KV[("Render Key Value<br/>(Valkey/Redis)")]
+```
+
+> Інструкцію перевірено з документацією Render станом на грудень 2026 року. Назви кнопок у панелях хостингів інколи змінюються, але кроки лишаються тими самими.
+
+## 0. Перед початком
+
+- Репозиторій на GitHub з цим проєктом.
+- Акаунти на [render.com](https://render.com) і [vercel.com](https://vercel.com) (вхід через GitHub).
+- Згенеруй секрет для JWT і збережи його в менеджері паролів:
+  ```powershell
+  python -c "import secrets; print(secrets.token_urlsafe(48))"
+  ```
+
+### Безкоштовний тариф: що треба знати
+
+| Обмеження Render Free | Що це означає для квізу |
+|---|---|
+| Веб-сервіс засинає після **15 хв** без HTTP-запитів і WebSocket-повідомлень; прокидається **приблизно хвилину** | Під час гри клієнти пінгують кожні 15 с, тож сервер не засне. **За 5 хвилин до гри відкрий `https://<api>/health`**, щоб його розбудити. |
+| Free Postgres: 1 ГБ і **строк дії 30 днів** | Для демо й портфоліо — норм. Для регулярних ігор потрібен платний план. |
+| Free Key Value і free web service Render може будь-коли перезапустити (дані Key Value при цьому зникають) | Гра продовжиться: сервер відтворить її з Postgres (фаза, питання, таймер, відповіді, табло) на наступній дії будь-кого з гравців. Підключені телефони нічого не помітять, крім можливої паузи на кілька секунд під час перезапуску. |
+| Pre-deploy command лише на платних сервісах | На free міграції запускаються при старті контейнера: `RUN_MIGRATIONS=1` (див. `backend/start.sh`). |
+
+Для справжнього вечора в барі краще взяти платні інстанси: вони не засинають і не перезапускаються випадково.
+
+## 1. Postgres на Render
+
+1. **New → Postgres**.
+2. Name: `quiz-night-db`, Region: найближчий (наприклад, Frankfurt). **Усі сервіси мають бути в одному регіоні**, інакше внутрішні адреси не працюватимуть.
+3. Plan: Free (для демо) → **Create Database**.
+4. Коли статус стане *Available*, скопіюй **Internal Database URL** (`postgresql://…`).
+   Перетворювати її в `postgresql+asyncpg://` не треба: застосунок робить це сам (`app/config.py`).
+
+## 2. Key Value (Redis) на Render
+
+1. **New → Key Value**.
+2. Name: `quiz-night-kv`, **той самий регіон**, Plan: Free → **Create**.
+3. Скопіюй **Internal Key Value URL** (`redis://red-…:6379`).
+
+## 3. Backend: Web Service
+
+1. **New → Web Service** → підключи GitHub-репозиторій.
+2. Налаштування:
+
+   | Поле | Значення |
+   |---|---|
+   | Language / Runtime | **Docker** |
+   | Root Directory | `backend` |
+   | Dockerfile Path | `./Dockerfile` (відносно `backend`) |
+   | Region | той самий, що в Postgres і Key Value |
+   | Instance Type | Free (демо) або Starter |
+   | Health Check Path | `/health` |
+
+3. **Environment Variables**:
+
+   | Змінна | Значення | Навіщо |
+   |---|---|---|
+   | `APP_ENV` | `prod` | Сервер не стартує зі слабким `JWT_SECRET` |
+   | `JWT_SECRET` | згенерований секрет (≥ 32 символи) | Підпис токенів ведучих. **Не міняй після запуску**: усі ведучі вийдуть із системи |
+   | `DATABASE_URL` | Internal Database URL з кроку 1 | |
+   | `REDIS_URL` | Internal Key Value URL з кроку 2 | |
+   | `STATE_STORE` | `redis` | Гра переживає перезапуск сервера |
+   | `RUN_MIGRATIONS` | `1` | Міграції при старті (для Free). На платному плані краще поставити `0` і задати **Pre-Deploy Command** `alembic upgrade head` |
+   | `FRONTEND_ORIGIN` | поки `http://localhost:5173`; після кроку 4 — адреса Vercel | CORS |
+
+   `PORT` задавати не треба: Render передає його сам, а `start.sh` його читає.
+
+4. **Create Web Service**. У логах деплою мають бути рядки:
+   ```
+   Applying database migrations...
+   INFO  [alembic.runtime.migration] Running upgrade  -> …, initial schema
+   INFO:     Uvicorn running on http://0.0.0.0:10000
+   ```
+5. Перевір: `https://<твій-сервіс>.onrender.com/health` → `{"status":"ok",…,"env":"prod"}`.
+
+## 4. Frontend на Vercel
+
+1. **Add New → Project** → імпортуй той самий репозиторій.
+2. Налаштування:
+
+   | Поле | Значення |
+   |---|---|
+   | Root Directory | `frontend` |
+   | Framework Preset | Vite (визначиться сам) |
+   | Build Command | `npm run build` |
+   | Output Directory | `dist` |
+   | Environment Variable | `VITE_API_URL` = `https://<твій-сервіс>.onrender.com` (**https**, без `/` у кінці) |
+
+3. **Deploy**. Отримаєш адресу на кшталт `https://quiz-night.vercel.app`.
+4. `vercel.json` уже налаштовує rewrite на `index.html`, тому прямі посилання (`/screen/K7MP4Q`, `/play/K7MP4Q`) не дають 404.
+
+> `VITE_API_URL` вбудовується в білд. Якщо ти змінила цю змінну, зроби **Redeploy**, інакше сайт і далі ходитиме на стару адресу.
+
+## 5. З'єднати frontend і backend
+
+1. На Render → Web Service → Environment → `FRONTEND_ORIGIN` = `https://quiz-night.vercel.app` → Save (сервіс перезапуститься).
+   Кілька адрес можна передати через кому: `https://quiz-night.vercel.app,https://quiz.мій-домен.com`.
+2. Відкрий сайт Vercel. Бейдж на головній має показати «Сервер працює».
+
+## 6. Демо-дані
+
+Зі свого комп'ютера (потрібен `httpx`, він є в `backend/requirements-dev.txt`):
+
+```powershell
+python scripts/seed.py --api https://<твій-сервіс>.onrender.com --email твоя@пошта --password "надійний-пароль"
+```
+
+## 7. Чекліст після деплою
+
+1. `https://<api>/health` → `env: prod`.
+2. Зареєструйся на `/host/register`, відкрий демо-квіз, натисни «Нова гра».
+3. Скануй QR телефоном **через мобільний інтернет** (не через Wi-Fi ноутбука), щоб перевірити справжню мережу.
+4. «Відкрити екран» на ноутбуці → F11.
+5. Почни гру: таймер на телефоні й екрані має збігатися, відповідь має з'являтися в лічильнику.
+6. Перевір у DevTools → Network → WS, що з'єднання йде на `wss://` (не `ws://`).
+7. Render → Logs: токени показуються як `token=***`.
+
+## Типові проблеми
+
+| Симптом | Причина | Що зробити |
+|---|---|---|
+| У консолі браузера `blocked by CORS policy` | `FRONTEND_ORIGIN` не збігається з адресою сайту (зайвий `/`, `http` замість `https`) | Скопіюй адресу з рядка браузера без `/` у кінці |
+| `Mixed Content` / WebSocket не підключається | `VITE_API_URL` починається з `http://` | Постав `https://…` і зроби Redeploy на Vercel; клієнт сам перетворить її на `wss://` |
+| Перший запит висить ~1 хв | Free-сервіс спав | Розбуди `/health` заздалегідь або візьми платний інстанс |
+| Ведучих «викидає» після деплою (4401) | Змінився `JWT_SECRET` | Не змінюй секрет; ведучим треба увійти знову |
+| Команди отримують «Забагато спроб» (429) при вході | Усі телефони бару за одним IP роутера | Підніми `REST_JOIN_PER_MINUTE` (за замовчуванням 60) |
+| Телефон довго «перепідключається», у логах `4409` | У команди вже 2 відкриті з'єднання (друга вкладка або старе з'єднання ще не закрилось) | Зачекай ~30 с, клієнт сам підключиться; або закрий зайву вкладку. Ліміт — `WS_MAX_CONNECTIONS_PER_TEAM` |
+| Після збою Wi-Fi частина команд довго не підключається, у логах `4429` | Усі телефони бару за одним IP, ліміт нових WebSocket-з'єднань вичерпано | Підніми `WS_HANDSHAKES_PER_MINUTE` (за замовчуванням 120) |
+| Сервер не стартує: `Redis is not reachable` | Неправильний `REDIS_URL` або інший регіон | Візьми **Internal** URL з того самого регіону |
+| «Гру перервано» (4410) | Гра почалась **до** оновлення з курсором гри (міграція `live game cursor`) і її живий стан втрачено | Почни нову гру; ігри, розпочаті після оновлення, відновлюються з Postgres |
+| `JWT_SECRET must be set in production` | `APP_ENV=prod` без секрету | Додай `JWT_SECRET` (≥ 32 символи) |
+| IP у лімітах завжди однаковий | Проксі хостингу | Вже враховано: `--proxy-headers` у `start.sh` |
+
+## Альтернативи Render
+
+Підійде будь-яка платформа, що тримає **постійний процес** із WebSocket і дає змінні оточення: Railway, Fly.io, власний VPS. Що потрібно скрізь:
+- зібрати `backend/Dockerfile`;
+- передати ті самі змінні оточення;
+- запускати `alembic upgrade head` перед стартом (у Railway для цього є pre-deploy command, або постав `RUN_MIGRATIONS=1`);
+- мати health check на `/health`.
+
+## Локально: гра з телефонів у тій самій Wi-Fi мережі
+
+Корисно, щоб перевірити все на реальних телефонах до деплою.
+
+1. Дізнайся IP ноутбука: `ipconfig` → «IPv4-адреса», наприклад `192.168.1.20`.
+2. У корені `.env`:
+   ```
+   VITE_API_URL=http://192.168.1.20:8000
+   FRONTEND_ORIGIN=http://localhost:5173,http://192.168.1.20:5173
+   ```
+3. `docker compose up` (API слухає `0.0.0.0:8000`), потім `cd frontend; npm run dev:lan`.
+4. Якщо Windows спитає про брандмауер, дозволь доступ у **приватних** мережах.
+5. На телефоні відкрий `http://192.168.1.20:5173/play`.

@@ -1,0 +1,58 @@
+@import 'tailwindcss';
+
+/*
+ * Single source of design tokens.
+ * Each --color-* becomes a Tailwind utility: --color-primary -> bg-primary, text-primary...
+ * Replace the values with the Figma palette later; components stay untouched.
+ */
+@theme {
+  --color-bg: #0f1020;
+  --color-surface: #1a1b2e;
+  --color-surface-raised: #24263d;
+  --color-border: #34364f;
+  --color-text: #f4f4f8;
+  --color-muted: #9a9cb5;
+  --color-primary: #ffb020;
+  --color-primary-contrast: #1a1200;
+  --color-success: #2ecc71;
+  --color-danger: #ff5a5f;
+
+  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+
+  --radius-card: 1rem;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  body {
+    @apply bg-bg text-text font-sans antialiased;
+  }
+}
+
+/* A team appearing in the lobby on the projector. */
+@keyframes pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+/* Respect users who asked the OS for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

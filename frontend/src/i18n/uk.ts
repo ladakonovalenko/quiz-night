@@ -1,0 +1,223 @@
+// All user-facing text in one place. Edit wording here, not inside components.
+export const uk = {
+  appName: 'Quiz Night',
+
+  common: {
+    save: 'Зберегти',
+    saving: 'Зберігаю…',
+    cancel: 'Скасувати',
+    delete: 'Видалити',
+    edit: 'Редагувати',
+    add: 'Додати',
+    back: 'Назад',
+    close: 'Закрити',
+    loading: 'Завантаження…',
+    copy: 'Копіювати',
+    copied: 'Скопійовано ✓',
+    up: 'Вгору',
+    down: 'Вниз',
+    points: (n: number) => `${n} ${plural(n, 'бал', 'бали', 'балів')}`,
+    seconds: (n: number) => `${n} с`,
+    confirmDelete: 'Точно видалити? Це не можна скасувати.',
+  },
+
+  home: {
+    tagline: 'Квіз-вечори без паперових бланків',
+    hostLink: 'Я ведучий',
+    playLink: 'Ми команда',
+    screenHint: 'Посилання для екрана в залі дає ведучий',
+  },
+
+  connection: {
+    connecting: "З'єднання…",
+    open: 'Онлайн',
+    reconnecting: 'Перепідключення…',
+    closed: "З'єднання закрито",
+  },
+
+  auth: {
+    loginTitle: 'Вхід для ведучого',
+    registerTitle: 'Реєстрація ведучого',
+    email: 'Email',
+    password: 'Пароль',
+    passwordHint: 'Щонайменше 8 символів',
+    displayName: "Ім'я ведучого",
+    login: 'Увійти',
+    register: 'Зареєструватися',
+    toRegister: 'Ще немає акаунта? Зареєструватися',
+    toLogin: 'Вже є акаунт? Увійти',
+    logout: 'Вийти',
+  },
+
+  host: {
+    title: 'Панель ведучого',
+    myQuizzes: 'Мої квізи',
+    newQuiz: 'Новий квіз',
+    quizTitle: 'Назва квізу',
+    noQuizzes: 'Квізів ще немає. Створіть перший!',
+    stats: (rounds: number, questions: number) =>
+      `${rounds} ${plural(rounds, 'раунд', 'раунди', 'раундів')} · ${questions} ${plural(questions, 'питання', 'питання', 'питань')}`,
+    startGame: 'Нова гра',
+    venue: 'Заклад (необовʼязково)',
+    myGames: 'Мої ігри',
+    noGames: 'Ігор ще не було.',
+    gameStatus: { lobby: 'Лобі', in_progress: 'Іде гра', finished: 'Завершено' },
+    open: 'Відкрити',
+  },
+
+  editor: {
+    title: 'Редактор квізу',
+    settings: 'Налаштування',
+    description: 'Опис',
+    defaultTime: 'Час на відповідь за замовчуванням, с',
+    threshold: 'Поріг схожості для групування, %',
+    thresholdHint: 'Вище — суворіше. 85 — добрий старт.',
+    rounds: 'Раунди',
+    newRound: 'Новий раунд',
+    roundTitle: 'Назва раунду',
+    addQuestion: 'Додати питання',
+    noQuestions: 'У цьому раунді ще немає питань.',
+    question: 'Питання',
+    correctAnswer: 'Правильна відповідь',
+    variants: 'Також зараховувати (кожен варіант з нового рядка)',
+    time: 'Час, с (порожньо — як у квізі)',
+    points: 'Бали',
+    explanation: 'Пояснення (показується після відповіді)',
+    saved: 'Збережено',
+  },
+
+  game: {
+    code: 'Код гри',
+    joinAt: 'Приєднуйтесь:',
+    screenLink: 'Посилання для екрана в залі',
+    screenLinkLost: 'Посилання показується лише один раз. Створіть нове — старе перестане працювати.',
+    newScreenLink: 'Нове посилання для екрана',
+    openScreen: 'Відкрити екран',
+    teams: 'Команди',
+    noTeams: 'Чекаємо на команди…',
+    start: 'Почати гру',
+    startNeedsTeams: 'Потрібна хоча б одна команда',
+    finish: 'Завершити гру',
+    finishConfirm: 'Завершити гру зараз?',
+    round: (n: number, title: string) => `Раунд ${n} · ${title}`,
+    questionOf: (n: number, total: number) => `Питання ${n} з ${total}`,
+    answered: (a: number, b: number) => `Відповіли ${a} з ${b}`,
+    closeQuestion: 'Закрити питання',
+    openReview: 'Перевірити відповіді',
+    timeUp: 'Час вийшов!',
+    checking: 'Перевіряємо відповіді…',
+    correctAnswerIs: 'Правильна відповідь',
+    hostCorrect: 'Правильна відповідь (бачите тільки ви)',
+    acceptedVariants: 'Також зараховується',
+    review: 'Перевірка',
+    noAnswers: 'Ніхто не відповів.',
+    likelyCorrect: 'ймовірно правильно',
+    accept: 'Зарахувати',
+    reject: 'Не зараховувати',
+    verdict: { pending: 'не перевірено', correct: 'зараховано', incorrect: 'не зараховано', mixed: 'частково' },
+    pendingLeft: (n: number) => `Неперевірених груп: ${n}`,
+    reveal: 'Показати відповідь',
+    correctCount: (a: number, b: number) => `Правильно відповіли ${a} з ${b}`,
+    showLeaderboard: 'Показати табло',
+    next: 'Наступне питання',
+    toFinal: 'До фіналу',
+    leaderboard: 'Табло',
+    final: 'Фінал',
+    place: (n: number) => `${n} місце`,
+    noTeamsYet: 'Команд немає',
+  },
+
+  play: {
+    title: 'Приєднатися до гри',
+    codeLabel: 'Код гри',
+    codePlaceholder: 'Наприклад, K7MP4Q',
+    nameLabel: 'Назва команди',
+    namePlaceholder: 'Нічні сови',
+    join: 'Приєднатися',
+    continueAs: (name: string) => `Продовжити як «${name}»`,
+    otherTeam: 'Інша команда',
+    waiting: 'Ви в грі! Чекаємо на старт…',
+    teamsInGame: (n: number) => `Команд у грі: ${n}`,
+    yourAnswer: 'Ваша відповідь',
+    answerPlaceholder: 'Введіть відповідь',
+    send: 'Надіслати',
+    change: 'Змінити відповідь',
+    accepted: 'Відповідь прийнята ✓',
+    canChange: 'Можна змінити до кінця часу',
+    noAnswer: 'Ви не відповіли на це питання',
+    waitForResults: 'Чекаємо на результати…',
+    correct: 'Правильно! 🎉',
+    incorrect: 'Цього разу ні',
+    plusPoints: (n: number) => `+${n}`,
+    score: (n: number) => `Ваші бали: ${n}`,
+    yourPlace: (place: number, score: number) => `Ви на ${place} місці · ${score} б.`,
+    thanks: 'Дякуємо за гру!',
+    sessionLost: 'Токен команди більше не дійсний. Приєднайтесь ще раз.',
+  },
+
+  screen: {
+    title: 'Екран у залі',
+    noToken: 'Відкрийте посилання для екрана, яке показує ведучий.',
+    scanToJoin: 'Скануйте, щоб приєднатися',
+    orGoTo: 'або введіть код на',
+    podium: 'Переможці',
+  },
+
+  apiStatus: {
+    checking: "Перевіряю з'єднання з сервером…",
+    ok: (version: string) => `Сервер працює · v${version}`,
+    error: 'Сервер недоступний',
+  },
+
+  notFound: {
+    title: 'Сторінку не знайдено',
+    backHome: 'На головну',
+  },
+
+  // Error codes from the API and the game server -> human text.
+  errors: {
+    network_error: "Немає зв'язку з сервером",
+    invalid_credentials: 'Неправильний email або пароль',
+    email_taken: 'Акаунт з таким email уже існує',
+    validation_error: 'Перевірте введені дані',
+    rate_limited: 'Забагато спроб. Зачекайте трохи',
+    game_not_found: 'Гру з таким кодом не знайдено',
+    team_name_taken: 'Така назва вже зайнята',
+    game_full: 'У грі вже максимальна кількість команд',
+    quiz_empty: 'Додайте хоча б одне питання',
+    quiz_has_games: 'Квіз уже використовувався в грі — його не можна видалити',
+    question_has_answers: 'На це питання вже відповідали — його не можна видалити',
+    round_has_answers: 'У цьому раунді вже є відповіді — його не можна видалити',
+    no_teams: 'Чекаємо хоча б одну команду',
+    unjudged_answers: 'Спершу перевірте всі відповіді',
+    time_is_up: 'Час вийшов — відповідь не прийнято',
+    question_closed: 'Питання вже закрите',
+    empty: 'Відповідь порожня',
+    too_long: 'Відповідь задовга (до 200 символів)',
+    wrong_question: 'Це питання вже неактивне',
+    forbidden: 'Немає прав на цю дію',
+    invalid_transition: 'Зараз ця дія недоступна',
+    internal_error: 'Щось пішло не так, спробуйте ще раз',
+    not_authenticated: 'Увійдіть знову',
+    invalid_token: 'Сесія закінчилась — увійдіть знову',
+    4401: 'Доступ недійсний',
+    4403: 'Це не ваша гра',
+    4404: 'Гру не знайдено',
+    4410: 'Гру перервано через перезапуск сервера',
+  } as Record<string, string>,
+} as const
+
+export const t = uk
+
+export function errorText(code: string | number, fallback?: string): string {
+  return uk.errors[String(code)] ?? fallback ?? uk.errors.internal_error!
+}
+
+/** Ukrainian plural forms: 1 бал, 2 бали, 5 балів, 21 бал. */
+export function plural(n: number, one: string, few: string, many: string): string {
+  const mod10 = n % 10
+  const mod100 = n % 100
+  if (mod10 === 1 && mod100 !== 11) return one
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few
+  return many
+}
