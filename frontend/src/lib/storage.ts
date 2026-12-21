@@ -27,6 +27,14 @@ function remove(key: string): void {
   }
 }
 
+// ---------- everyone ----------
+
+/** Interface language chosen with the UK / EN switch. */
+export const savedLang = {
+  get: () => read<string>('lang'),
+  set: (value: string) => write('lang', value),
+}
+
 // ---------- host ----------
 
 export const hostToken = {

@@ -5,7 +5,7 @@ import { login, register } from '../../api/endpoints'
 import { ApiError } from '../../api/http'
 import { useAuth } from '../../auth/context'
 import { Button, Card, ErrorText, Field } from '../../components/ui'
-import { errorText, t } from '../../i18n/uk'
+import { errorText, t } from '../../i18n'
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const { token, signIn } = useAuth()

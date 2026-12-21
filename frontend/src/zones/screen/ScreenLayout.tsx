@@ -1,8 +1,8 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Outlet } from 'react-router'
 
-import { t } from '../../i18n/uk'
-import { screenFormat } from '../../lib/storage'
+import { lang, setLang, t } from '../../i18n'
+import { savedLang, screenFormat } from '../../lib/storage'
 import { FORMAT_STYLE, initialFormat, nextFormat, type ScreenFormat } from './format'
 
 /**
@@ -20,9 +20,16 @@ export function ScreenLayout() {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
-      if (event.code !== 'KeyF' || event.ctrlKey || event.metaKey || event.altKey) return
-      setFormat((f) => nextFormat(f))
-      setAnnounce(true)
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.code === 'KeyF') {
+        setFormat((f) => nextFormat(f))
+        setAnnounce(true)
+      } else if (event.code === 'KeyL') {
+        // The projector has no buttons to tap: L switches the language of the room screen.
+        const next = lang === 'uk' ? 'en' : 'uk'
+        savedLang.set(next)
+        setLang(next)
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)

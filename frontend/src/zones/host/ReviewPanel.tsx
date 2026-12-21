@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Badge } from '../../components/ui'
 import { useGame } from '../../game/context'
 import { pendingGroups } from '../../game/gameReducer'
-import { t } from '../../i18n/uk'
+import { t } from '../../i18n'
 import type { AnswerGroup, Verdict } from '../../realtime/protocol'
 import { clampIndex, nextPending, reviewKeyAction } from './reviewKeys'
 
@@ -128,7 +128,7 @@ function GroupCard({ ref, group, names, selected, open, onSelect, onToggle, judg
           <span className="text-lg font-bold break-words">{group.representative}</span>
           {group.variants.length > 1 && (
             <span className="text-sm text-muted">
-              {t.game.variants}: {group.variants.map((v) => `«${v.text}» ×${v.count}`).join(' · ')}
+              {t.game.variants}: {group.variants.map((v) => `${t.common.quote(v.text)} ×${v.count}`).join(' · ')}
             </span>
           )}
           <span className="text-sm text-muted">
@@ -188,7 +188,7 @@ function GroupCard({ ref, group, names, selected, open, onSelect, onToggle, judg
             variant.team_ids.map((teamId) => (
               <li key={teamId} className="flex items-center gap-3">
                 <span className="flex-1">
-                  {names.get(teamId) ?? teamId} — <span className="text-muted">«{variant.text}»</span>
+                  {names.get(teamId) ?? teamId} — <span className="text-muted">{t.common.quote(variant.text)}</span>
                 </span>
                 <button
                   type="button"

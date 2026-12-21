@@ -6,7 +6,7 @@ import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { useGame } from '../game/context'
 import { placeMoves } from '../game/placeMoves'
 import { useCountdown } from '../game/useCountdown'
-import { errorText, t } from '../i18n/uk'
+import { errorText, t } from '../i18n'
 import type { Standing } from '../realtime/protocol'
 import { formatCountdown } from '../realtime/timeSync'
 

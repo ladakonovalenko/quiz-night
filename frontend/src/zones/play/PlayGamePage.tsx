@@ -7,7 +7,7 @@ import { Button, Card } from '../../components/ui'
 import { useGame } from '../../game/context'
 import { myStanding } from '../../game/gameReducer'
 import { GameProvider } from '../../game/GameProvider'
-import { errorText, t } from '../../i18n/uk'
+import { errorText, t } from '../../i18n'
 import { WS_URL } from '../../lib/config'
 import { teamSessions } from '../../lib/storage'
 import { limitChars, LIMITS } from '../../lib/text'
@@ -145,7 +145,7 @@ function MyAnswerLine() {
   if (!view.myAnswer) return <p className="mt-2 text-muted">{t.play.noAnswer}</p>
   return (
     <p className="mt-2">
-      {t.play.yourAnswer}: <span className="font-semibold">«{view.myAnswer.text}»</span>
+      {t.play.yourAnswer}: <span className="font-semibold">{t.common.quote(view.myAnswer.text)}</span>
     </p>
   )
 }

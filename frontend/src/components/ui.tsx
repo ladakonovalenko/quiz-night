@@ -3,7 +3,7 @@
 
 import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 
-import { t } from '../i18n/uk'
+import { t } from '../i18n'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 

@@ -186,3 +186,39 @@ The format stays in the fragment, like the token, so it never reaches server log
 is a new component every time it opens, so no arrows ever appeared. Rebuilding from the data fixed it.
 
 **Alternative.** Sending previous places from the server (exact for every case, but a protocol change).
+
+## D-13 · Sounds: synthesized in the browser, projector only (stage 5)
+
+**Decision.** Four short cues made with the Web Audio API (oscillators with a soft envelope), no audio files:
+a tick in each of the last 5 seconds, a rising "ta-da" on the answer reveal, a fanfare at the end,
+a soft "pop" when a team joins the lobby. Only the room screen plays sound; phones and the host stay silent.
+M or the button in the corner mutes; the choice is remembered on that device. Browsers block audio until the page
+is clicked or a key is pressed, so the screen shows "click anywhere to turn the sound on" until then.
+A reconnect does not replay sounds (no cue on the first snapshot).
+
+**Why.** No files means no licence questions, no downloads on slow venue Wi-Fi and nothing to host.
+Phones in a bar would only add noise; the room hears the projector's speakers.
+
+**Alternatives.** CC0 sound files (e.g. Freesound with the CC0 filter): richer sound, but files to download,
+check and host, and this environment cannot download them. A host-side mute sent through the server
+(a protocol change).
+
+## D-14 · English next to Ukrainian (stage 6)
+
+**Decision.** `i18n/en.ts` with the same keys as `uk.ts`. The `Messages` type (uk.ts with every string widened)
+makes a missing key or a wrong function signature a compile error; `languages.test.ts` also checks at runtime:
+same keys, same parameters, no empty strings, no Cyrillic in English, natural plurals ("1 point", "2nd place").
+App code imports `t` from `i18n/index.ts`, a live binding switched by `setLang()`; `<html lang>` follows.
+The first language is the saved choice, else Ukrainian when the browser lists Ukrainian (or nothing), else English.
+The UK · EN switch is on the home page, the team pages and the host header; on the projector the L key switches.
+Quotes around answers come from the dictionary too («…» / “…”).
+
+**Why.** Students include international ones; a switch is cheap once all text lives in one place
+(the rule enforced since stage 1 by `noHardcodedText.test.ts`). Quiz content stays in the language the host wrote it.
+
+**Limits.** Switching language re-mounts the app (the page stays, sockets reconnect in about a second);
+switching mid-question is rare enough for that.
+
+**Alternatives.** react-i18next or FormatJS (pluralization rules, lazy loading; worth it with more languages,
+an extra dependency now); one global language chosen by the host for everyone (simpler, but forces a language
+on every phone).

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-import { t } from '../i18n/uk'
+import { t } from '../i18n'
 import { API_URL } from '../lib/config'
 
 type Status = { kind: 'checking' } | { kind: 'ok'; version: string } | { kind: 'error' }

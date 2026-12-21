@@ -1,7 +1,8 @@
 import { Link } from 'react-router'
 
 import { ApiStatus } from '../components/ApiStatus'
-import { t } from '../i18n/uk'
+import { LanguageSwitch } from '../components/LanguageSwitch'
+import { t } from '../i18n'
 
 export function HomePage() {
   return (
@@ -16,13 +17,14 @@ export function HomePage() {
         >
           {t.home.hostLink}
         </Link>
-        <Link to="/play" className="rounded-card border border-border px-4 py-3 font-semibold">
+        <Link to="/play" className="rounded-card border border-border-strong px-4 py-3 font-semibold">
           {t.home.playLink}
         </Link>
       </div>
 
       <p className="text-sm text-muted">{t.home.screenHint}</p>
       <ApiStatus />
+      <LanguageSwitch />
     </main>
   )
 }

@@ -6,7 +6,7 @@ import { ApiError } from '../../api/http'
 import type { Game, QuizSummary } from '../../api/types'
 import { useHostToken } from '../../auth/context'
 import { Badge, Button, Card, ErrorText, Field } from '../../components/ui'
-import { errorText, t } from '../../i18n/uk'
+import { errorText, t } from '../../i18n'
 import { screenTokens } from '../../lib/storage'
 
 /** The host's dashboard: quizzes (edit, start a game) and recent games. */

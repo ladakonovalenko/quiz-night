@@ -6,7 +6,7 @@ import { ApiError } from '../../api/http'
 import type { Question, QuestionInput, QuizDetail, Round } from '../../api/types'
 import { useHostToken } from '../../auth/context'
 import { Button, Card, ErrorText, Field, TextArea } from '../../components/ui'
-import { errorText, t } from '../../i18n/uk'
+import { errorText, t } from '../../i18n'
 import { moveId, parseVariants } from '../../lib/editor'
 
 export function QuizEditorPage() {

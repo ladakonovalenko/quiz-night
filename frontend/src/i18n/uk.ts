@@ -18,6 +18,8 @@ export const uk = {
     down: 'Вниз',
     points: (n: number) => `${n} ${plural(n, 'бал', 'бали', 'балів')}`,
     seconds: (n: number) => `${n} с`,
+    langLabel: 'Мова інтерфейсу',
+    quote: (text: string) => `«${text}»`,
     confirmDelete: 'Точно видалити? Це не можна скасувати.',
   },
 
@@ -241,6 +243,17 @@ export const uk = {
   } as Record<string, string>,
 } as const
 
+/** The shape every language must have: same keys, same function parameters, any wording. */
+type Widen<T> = T extends string
+  ? string
+  : T extends (...args: infer A) => infer R
+    ? (...args: A) => Widen<R>
+    : T extends object
+      ? { readonly [K in keyof T]: Widen<T[K]> }
+      : T
+export type Messages = Widen<typeof uk>
+
+// Kept for tests, which assert the Ukrainian text. App code imports from '../i18n' (live language).
 export const t = uk
 
 export function errorText(code: string | number, fallback?: string): string {
