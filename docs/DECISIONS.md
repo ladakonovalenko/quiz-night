@@ -6,7 +6,7 @@ The design canvas with all concepts: Claude artifact "Quiz Night — варіа�
 
 ## D-01 · Concept: "Neon & Lion" (2026-12-21)
 
-**Decision.** Concept 1 from the canvas, with a lion mascot instead of the beaver:
+**Decision.** Concept 1 from the canvas, with a lion mascot (see D-02) instead of the beaver:
 dark bar background, amber neon line as the main accent, lilac as a second accent.
 
 **Why.**
@@ -19,13 +19,25 @@ dark bar background, amber neon line as the main accent, lilac as a second accen
 - "Campus" (Fixel font, coral + lime, light/dark phone): lightest and most "product-like", less pub character.
 - Beaver mascot that "sorts" answers: explains grouping, but the owner preferred a lion (a Lviv nod).
 
-## D-02 · Mascot: lion host, only where it does not get in the way
+## D-02 · Mascot: flat cartoon lion "A", only where it does not get in the way
 
-**Decision.** A lion drawn with the same neon line (SVG, ~3 KB, colour from tokens).
-Poses: with a microphone (lobby), nod ("answer received"), cheering (answer reveal), with a cup (final).
-Not on the host screen: that screen is for fast, error-free work.
+**Decision.** Lion variant "A" from the canvas: flat colours without outlines, natural orange mane,
+big eyes with highlights and blush. One body and head; poses change only paws, eyes, mouth and the prop:
 
-**Alternatives.** Raster or 3D mascot: heavier on slow phones and does not recolour with the theme.
+| Pose | File | Where |
+|---|---|---|
+| with a microphone | `frontend/src/assets/mascot/lion-mic.svg` | lobby on the projector, home page |
+| nod + check mark | `lion-ok.svg` | team phone after sending an answer |
+| cheering | `lion-cheer.svg` | projector, answer reveal |
+| with a cup | `lion-cup.svg` | final, projector and winners' phones |
+
+Each file is a plain SVG of about 3–4 kB. Not on the host screen: that screen is for fast, error-free work.
+The SVGs are stored now; wiring them into screens is the mascot stage.
+
+**Alternatives** (all on the canvas, page "Концепції v2"): neon outline lion (lost detail on phones in daylight),
+sticker lion, geometric lion (hard to give emotions), head-only badge (kept as an idea for the favicon),
+chibi lion in brand colours (too cute for a bar), hybrids B and C (bigger head; C with a lilac mane ring),
+a beaver that "sorts" answers (the owner preferred a lion: a Lviv nod).
 
 ## D-03 · Fonts: Unbounded + Manrope, self-hosted via Fontsource
 
