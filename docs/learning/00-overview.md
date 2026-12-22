@@ -13,6 +13,7 @@
 | 07 | [Деплой і упаковка](07-deploy-and-packaging.md) | Render + Vercel, `start.sh`, змінні оточення |
 | 08 | [Виправлення після аудиту (A–E)](08-post-audit-fixes.md) | Курсор гри в Postgres, fencing і watchdog, ліміти з'єднань, тести-сторожі, UI-тести, як покриття «бреше» |
 | 09 | [«Hardening» після повторного аудиту](09-hardening.md) | Назви-двійники й невидимі символи, індекс коду гри, єдиний формат 422, таймер без «загублених» питань, відновлення після збою Redis, mypy |
+| 10 | [Дизайн «Неон і лев»](10-redesign.md) | Токени й тест контрасту, клавіатура ведучого, черга офлайн-відповідей, формати екрана, звуки на Web Audio, дві мови |
 
 ## Карта проєкту
 
@@ -160,6 +161,7 @@ sequenceDiagram
 - Робити систему стійкою до втрати кешу: стан, який можна відтворити з БД, fencing замість сліпої довіри до розподіленого замка.
 - Перевіряти самі тести: мутаційна перевірка, тести-сторожі для правил проєкту, чесне вимірювання покриття (greenlet, незавантажені файли).
 - Тестувати React-інтерфейс з Testing Library: справжні роутер і стан, фейкова лише мережа.
+- Вести дизайн від напрямів до концепцій і записувати кожне рішення з причинами й альтернативами; перевіряти доступність (WCAG 2.2 AA) тестами, а не на око.
 
 **English (CV bullets):**
 - Built **Quiz Night**, a real-time pub-quiz platform (FastAPI, WebSocket, React + TypeScript, PostgreSQL, Redis) where teams answer from phones and a projector shows a synchronised timer and a live leaderboard.
@@ -167,14 +169,15 @@ sequenceDiagram
 - Implemented fuzzy grouping of free-text Ukrainian answers (normalization + rapidfuzz + stem matching), letting hosts judge a whole group of spellings with one click.
 - Scaled the WebSocket layer horizontally with Redis: distributed per-game locks with a watchdog, optimistic versioned state (Lua), pub/sub fan-out; load-tested 50 simultaneous last-second answers across two instances with 100 % acceptance (p95 ack 275 ms).
 - Made games survive cache loss: a per-game cursor committed with every answer lets PostgreSQL rebuild any running game; a test checks after every command that the rebuilt state equals the live one, and version fencing stops a second writer.
-- Wrote 900+ backend and frontend tests (pytest, WebSocket integration on two storage backends, vitest and Testing Library with a fake WebSocket) at ~98 % backend coverage (CI fails below 95 %); checked them with manual mutation testing and headless-browser runs.
+- Wrote 990+ backend and frontend tests (pytest, WebSocket integration on two storage backends, vitest and Testing Library with a fake WebSocket) at ~98 % backend coverage (CI fails below 95 %); checked them with manual mutation testing and headless-browser runs.
 - Ran a technical audit of the project and fixed its findings in small, tested stages (connection limits, cache-loss recovery, CI that fails instead of silently skipping).
+- Redesigned all three interfaces without touching the backend: keyboard-driven answer review, an offline answer queue for venue Wi-Fi drops, projector formats, Web Audio sounds, Ukrainian and English with compile-time key parity, and WCAG 2.2 AA contrast enforced by a test.
 
 ## Куди рухатись далі
 
 - ~~«Hardening»~~ — зроблено, див. [09](09-hardening.md).
-- **Живий прогін вечора** (або повний dry-run з двома командами й екраном) перед дизайном.
-- **Дизайн за макетами Figma.** Змінюються лише `theme.css` і розмітка компонентів, логіка лишається.
+- ~~Дизайн~~ — зроблено, див. [10](10-redesign.md) (гілка `design/neon`).
+- **Живий прогін вечора** на справжніх телефонах і проєкторі.
 - **Roadmap з README:** фото й аудіо питання, сезони й рейтинги, джокери.
 - **Технічні вдосконалення:**
   - короткоживучий ws-ticket замість токена в URL;

@@ -18,6 +18,8 @@ export const uk = {
     down: 'Вниз',
     points: (n: number) => `${n} ${plural(n, 'бал', 'бали', 'балів')}`,
     seconds: (n: number) => `${n} с`,
+    langLabel: 'Мова інтерфейсу',
+    quote: (text: string) => `«${text}»`,
     confirmDelete: 'Точно видалити? Це не можна скасувати.',
   },
 
@@ -116,6 +118,26 @@ export const uk = {
     reject: 'Не зараховувати',
     verdict: { pending: 'не перевірено', correct: 'зараховано', incorrect: 'не зараховано', mixed: 'частково' },
     pendingLeft: (n: number) => `Неперевірених груп: ${n}`,
+    allJudged: 'Усі групи перевірено',
+    groupsSummary: (answers: number, groups: number) => `Відповідей: ${answers} · груп: ${groups}`,
+    variants: 'Варіанти',
+    teamsInGroup: 'Команди',
+    moreTeams: (n: number) => `ще ${n}`,
+    perTeam: 'По командах',
+    hideTeams: 'Сховати команди',
+    hotkeys: '↑ ↓ — вибрати групу · Y — зарахувати · N — не зараховувати · Enter — по командах',
+    revealHint: 'Кнопка стане активною, коли всі групи перевірено',
+    judgeGroupAria: (verdict: string, answer: string) => `${verdict}: «${answer}»`,
+    steps: {
+      question_active: 'Питання',
+      question_closed: 'Час вийшов',
+      review: 'Перевірка',
+      answer_revealed: 'Відкриття',
+      leaderboard: 'Табло',
+    },
+    stepsLabel: 'Етапи питання',
+    movedUp: (n: number) => `піднялися на ${n}`,
+    movedDown: (n: number) => `опустилися на ${n}`,
     reveal: 'Показати відповідь',
     correctCount: (a: number, b: number) => `Правильно відповіли ${a} з ${b}`,
     showLeaderboard: 'Показати табло',
@@ -130,7 +152,8 @@ export const uk = {
   play: {
     title: 'Приєднатися до гри',
     codeLabel: 'Код гри',
-    codePlaceholder: 'Наприклад, K7MP4Q',
+    codePlaceholder: 'K7MP4Q',
+    codeHint: 'Шість символів з екрана в залі',
     nameLabel: 'Назва команди',
     namePlaceholder: 'Нічні сови',
     join: 'Приєднатися',
@@ -146,13 +169,19 @@ export const uk = {
     canChange: 'Можна змінити до кінця часу',
     noAnswer: 'Ви не відповіли на це питання',
     waitForResults: 'Чекаємо на результати…',
-    correct: 'Правильно! 🎉',
+    correct: 'Правильно!',
     incorrect: 'Цього разу ні',
     plusPoints: (n: number) => `+${n}`,
     score: (n: number) => `Ваші бали: ${n}`,
     yourPlace: (place: number, score: number) => `Ви на ${place} місці · ${score} б.`,
     thanks: 'Дякуємо за гру!',
     sessionLost: 'Токен команди більше не дійсний. Приєднайтесь ще раз.',
+    lookAtScreen: 'Питання вже на екрані в залі',
+    offline: "Немає зв'язку. Перепідключаємось…",
+    queued: (text: string) => `«${text}» чекає в черзі й піде сама, щойно з'явиться зв'язок`,
+    queuedButton: 'У черзі…',
+    queueDropped: "Зв'язок повернувся вже після кінця питання, тож відповідь не надіслано.",
+    final: (place: number) => (place === 1 ? 'Ви перемогли!' : 'Гру завершено'),
   },
 
   screen: {
@@ -161,12 +190,20 @@ export const uk = {
     scanToJoin: 'Скануйте, щоб приєднатися',
     orGoTo: 'або введіть код на',
     podium: 'Переможці',
+    format: (name: string) => `Формат екрана: ${name} · F — змінити`,
+    formats: { projector: 'Проєктор', tv: 'Телевізор', hall: 'Великий зал' },
+    formatPick: 'Формат екрана в залі',
+    formatHint: 'Можна змінити й на самому екрані клавішею F',
+    soundOn: 'Звук увімкнено · M',
+    soundOff: 'Звук вимкнено · M',
+    soundUnlock: 'Натисніть будь-де, щоб увімкнути звук',
   },
 
   apiStatus: {
     checking: "Перевіряю з'єднання з сервером…",
     ok: (version: string) => `Сервер працює · v${version}`,
     error: 'Сервер недоступний',
+    waking: 'Сервер прокидається, це може тривати до хвилини…',
   },
 
   notFound: {
@@ -176,7 +213,7 @@ export const uk = {
 
   // Error codes from the API and the game server -> human text.
   errors: {
-    network_error: "Немає зв'язку з сервером",
+    network_error: "Немає зв'язку з сервером. Якщо його щойно розбудили, зачекайте хвилину й спробуйте ще раз",
     invalid_credentials: 'Неправильний email або пароль',
     email_taken: 'Акаунт з таким email уже існує',
     validation_error: 'Перевірте введені дані',
@@ -207,6 +244,17 @@ export const uk = {
   } as Record<string, string>,
 } as const
 
+/** The shape every language must have: same keys, same function parameters, any wording. */
+type Widen<T> = T extends string
+  ? string
+  : T extends (...args: infer A) => infer R
+    ? (...args: A) => Widen<R>
+    : T extends object
+      ? { readonly [K in keyof T]: Widen<T[K]> }
+      : T
+export type Messages = Widen<typeof uk>
+
+// Kept for tests, which assert the Ukrainian text. App code imports from '../i18n' (live language).
 export const t = uk
 
 export function errorText(code: string | number, fallback?: string): string {

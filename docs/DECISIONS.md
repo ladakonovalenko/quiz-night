@@ -1,0 +1,272 @@
+# Design decisions
+
+Each entry: what was decided, why, and what else was considered.
+The redesign runs on the Git branch `design/neon`, one commit per stage.
+The design canvas with all concepts: Claude artifact "Quiz Night — варіанти стилю".
+
+## D-01 · Concept: "Neon & Lion" (2026-12-21)
+
+**Decision.** Concept 1 from the canvas, with a lion mascot (see D-02) instead of the beaver:
+dark bar background, amber neon line as the main accent, lilac as a second accent.
+
+**Why.**
+- The game happens in a dark bar with a projector: a dark theme does not dazzle and reads well from far away.
+- Mostly student audience: playful, but not childish.
+- The structure of the current UI stays; mostly tokens change, so the risk for game logic is low.
+
+**Alternatives.**
+- "Prime time" (navy + gold, game-show look): strongest on a big screen, looks empty without a projector.
+- "Campus" (Fixel font, coral + lime, light/dark phone): lightest and most "product-like", less pub character.
+- Beaver mascot that "sorts" answers: explains grouping, but the owner preferred a lion (a Lviv nod).
+
+## D-02 · Mascot: flat cartoon lion "A", only where it does not get in the way
+
+**Decision.** Lion variant "A" from the canvas: flat colours without outlines, natural orange mane,
+big eyes with highlights and blush. One body and head; poses change only paws, eyes, mouth and the prop:
+
+| Pose | File | Where |
+|---|---|---|
+| with a microphone | `frontend/src/assets/mascot/lion-mic.svg` | lobby on the projector, home page |
+| nod + check mark | `lion-ok.svg` | team phone after sending an answer |
+| cheering | `lion-cheer.svg` | projector, answer reveal |
+| with a cup | `lion-cup.svg` | final, projector and winners' phones |
+
+Each file is a plain SVG of about 3–4 kB. Not on the host screen: that screen is for fast, error-free work.
+The SVGs are stored now; wiring them into screens is the mascot stage.
+
+**Alternatives** (all on the canvas, page "Концепції v2"): neon outline lion (lost detail on phones in daylight),
+sticker lion, geometric lion (hard to give emotions), head-only badge (kept as an idea for the favicon),
+chibi lion in brand colours (too cute for a bar), hybrids B and C (bigger head; C with a lilac mane ring),
+a beaver that "sorts" answers (the owner preferred a lion: a Lviv nod).
+
+## D-03 · Fonts: Unbounded + Manrope, self-hosted via Fontsource
+
+**Decision.** `@fontsource-variable/unbounded` for headings, timer and scoreboard;
+`@fontsource-variable/manrope` for the interface. Both OFL, both with Cyrillic, variable (one file per script).
+
+**Why.** Self-hosting: no request to Google from players' phones (privacy, works on a venue's local network),
+versions are pinned in `package.json`. Each file has `unicode-range`, so a browser loads only the scripts on the page.
+
+**Measured cost** (from `vite build`): Latin + Cyrillic files of both fonts are 14 + 25 + 31 + 51 ≈ 121 kB of woff2.
+The other subsets (Greek, Vietnamese, Latin Extended) are built but not downloaded for Ukrainian or English text.
+
+**Alternatives.** Fixel (Ukrainian, OFL, not on Fontsource: would need manual files), Inter (previous, neutral),
+Google Fonts CDN (simpler, but an external request and no version pinning).
+
+## D-04 · Palette and a contrast test
+
+**Decision.** New tokens in `frontend/src/theme/theme.css`:
+
+| Token | Value | Use |
+|---|---|---|
+| bg | #0d0b14 | page |
+| surface | #17131f | cards |
+| surface-raised | #221c2e | raised cards, rows |
+| border | #3a3049 | decorative dividers |
+| border-strong | #7d6f92 | inputs and outlined buttons |
+| text | #fff7ec | main text |
+| muted | #b4a9c4 | secondary text |
+| primary | #ffb627 | main action, timer |
+| primary-contrast | #1b1200 | text on primary |
+| accent | #c4a3ff | "new / selected" |
+| success | #3ddc97 | accepted |
+| danger | #ff5c7a | rejected, errors |
+
+`theme.contrast.test.ts` reads `theme.css` and fails if any text colour drops below 4.5:1
+on any surface, or `border-strong` below 3:1 (WCAG 2.2 AA, 1.4.3 and 1.4.11).
+The old `border` (about 1.6:1) stays for decorative dividers only; inputs and outlined buttons moved to `border-strong`.
+
+**Why a test.** Palette tweaks are the most likely future change, and contrast breaks silently.
+
+**Alternative.** Checking by hand in Coolors: easy to forget, and the full-palette check there is a paid feature.
+
+## Known issues found during stage 1 (to fix in later stages)
+
+- On a phone the long placeholder of the game code field ("НАПРИКЛАД, K7M…") is cut off by the wide letter spacing.
+- Inputs use `outline-none` and show focus only by border colour; a visible focus ring is planned for the phone stage.
+
+## D-05 · Host review: group cards and keyboard (stage 2)
+
+**Decision.** The review is a list of cards, one per group of similar answers: number of teams, the main text,
+other spellings, team names (first 4, then "ще N"), and two large buttons (≥44 px). The chosen verdict button is
+filled and has `aria-pressed`, so the host sees and screen readers announce what was decided.
+A verdict can be changed until the answer is revealed: the engine (`_judge`) simply overwrites it, no new protocol needed.
+
+Keyboard: ↑/↓ (or J/K) choose a group, Y (or A) accepts, N (or D) rejects, Enter opens per-team judging.
+After Y/N the selection jumps to the next group that still needs a decision.
+
+**Why.**
+- The host judges under time pressure in a noisy room: one key per group is faster than aiming the mouse.
+- Keys are matched by `event.code` (the physical key), so Y and N work in the Ukrainian layout,
+  where `event.key` would be "н" and "т".
+- Shortcuts are ignored while typing in a field, with Ctrl/Cmd/Alt, and for a held-down key (no accidental series of verdicts).
+
+**Alternatives.** Swipe gestures (tablet only, easy to trigger by accident); a single "accept all likely correct" button
+(fast, but hides mistakes of the automatic grouping, which the host must see); Enter as "reveal answer"
+(rejected: one stray key would show the answer to the whole room).
+
+## D-06 · Question progress strip (stage 2)
+
+**Decision.** Above the question the host sees five steps: Question → Time up → Review → Reveal → Scoreboard,
+the current one filled with amber and marked `aria-current="step"`. Next to a disabled "Show answer" button a line
+explains why it is disabled.
+
+**Why.** Under pressure the host should not have to guess what comes next or why a button does not react.
+
+**Alternative.** Only the button labels (as before): less screen space, but no sense of where the evening is.
+
+## D-07 · Screen format (Projector / TV / Hall) moves to the projector stage
+
+**Decision.** The format switch will live on the projector page itself (and can be preset by a parameter in the
+screen link the host copies). It is not on the host screen yet.
+
+**Why.** All projector sizes are in `vh`; the format changes those sizes, so it belongs with the projector work.
+A host-side switch that changes nothing yet would only confuse. A switch sent through the server would need a
+protocol change, which the redesign avoids.
+
+## D-08 · Team phone: controls under the thumb (stage 3)
+
+**Decision.** During a question the text and timer stay at the top; the answer field and the "Send" button sit in
+the lower part of the screen (a sticky card, 56 px tall controls). The layout uses `100dvh` and the iPhone safe area,
+so the button is not hidden behind the browser bar or the home indicator. Inputs use 18 px text (iOS does not zoom in).
+
+**Why.** People hold a phone in one hand with a drink in the other; the lower third is what the thumb reaches.
+
+**Alternative.** Field right under the question (as before): fine on small phones, a long stretch on big ones.
+
+## D-09 · Offline answers wait in a queue (stage 3)
+
+**Decision.** If the socket is not open when a team presses "Send", the answer is kept and shown as
+"waits in the queue"; it is sent automatically after reconnecting. It is sent only after the fresh snapshot of the
+new connection arrives (`GameView.synced`), so a phone never acts on a stale view. If the question ended meanwhile,
+the answer is dropped and the team is told so on the "Time's up" card.
+
+**Why.** Bar Wi-Fi drops for a few seconds all the time; losing a typed answer is the worst experience on a phone.
+Waiting for the snapshot avoids sending an answer to a question that is already closed.
+
+**Limits.** The queue lives in memory: reloading the page while offline loses it (the server still keeps
+any answer that did arrive). In a real Chromium run with emulated offline the existing socket stayed half-open,
+so the browser delivered the message itself after the network came back; the queue path is covered by unit tests
+(`answerQueue.test.ts`, offline cases in `PlayGamePage.test.tsx`).
+
+**Alternatives.** Service worker with background sync (heavier, needs HTTPS and more testing for little gain here);
+sending over REST as a fallback (needs a new endpoint, i.e. a backend change).
+
+## D-10 · Accessibility basics on all screens (stage 3)
+
+**Decision.** One visible focus ring for every control (`:focus-visible`, 3 px lilac); `outline-none` removed
+everywhere. Field hints are linked with `aria-describedby` and are not part of the field's name.
+Lion pictures are decorative (`alt=""`): the text next to them always says the same thing.
+
+**Why.** WCAG 2.2: 2.4.7 Focus Visible, 2.4.11 Focus Not Obscured, 1.3.1 Info and Relationships.
+
+## D-11 · Screen format: Projector / TV / Hall (stage 4)
+
+**Decision.** Every projector text size is `calc(Nvh * var(--s))`. The format sets `--s` and the frame padding:
+Projector 1.0 (default), TV 0.92 with thinner margins, Hall 1.2 with secondary lines hidden (`hall:` variant).
+The host picks the format in the lobby and it goes into the screen link (`#t=…&f=hall`); on the screen itself
+F switches formats and the choice is remembered on that device.
+
+**Why.** The person who sets up the room knows the screen; no server or protocol change is needed.
+The format stays in the fragment, like the token, so it never reaches server logs.
+
+**Alternative.** A host-side switch sent through the server to the screen (live, but a protocol change).
+
+## D-12 · Projector motion and the scoreboard (stage 4)
+
+**Decision.**
+- The correct answer appears with a short "light up" (scale + blur, 700 ms); the lion cheers if anyone was right.
+- The last 5 seconds of the timer pulse; big numbers have a soft neon glow.
+- Scoreboard rows slide to their new places (FLIP, already there) and show ▲/▼ with the number of places moved.
+  Previous places are rebuilt from the data (score − points of this question), so arrows also appear when the
+  scoreboard opens fresh or the screen reconnects. After the first question no arrows are shown (everyone was at zero).
+- With "reduce motion" in the OS every animation and transition ends at once (global rule in `theme.css`).
+
+**Found while testing.** The first version remembered places between renders; in the real run the scoreboard
+is a new component every time it opens, so no arrows ever appeared. Rebuilding from the data fixed it.
+
+**Alternative.** Sending previous places from the server (exact for every case, but a protocol change).
+
+## D-13 · Sounds: synthesized in the browser, projector only (stage 5)
+
+**Decision.** Four short cues made with the Web Audio API (oscillators with a soft envelope), no audio files:
+a tick in each of the last 5 seconds, a rising "ta-da" on the answer reveal, a fanfare at the end,
+a soft "pop" when a team joins the lobby. Only the room screen plays sound; phones and the host stay silent.
+M or the button in the corner mutes; the choice is remembered on that device. Browsers block audio until the page
+is clicked or a key is pressed, so the screen shows "click anywhere to turn the sound on" until then.
+A reconnect does not replay sounds (no cue on the first snapshot).
+
+**Why.** No files means no licence questions, no downloads on slow venue Wi-Fi and nothing to host.
+Phones in a bar would only add noise; the room hears the projector's speakers.
+
+**Alternatives.** CC0 sound files (e.g. Freesound with the CC0 filter): richer sound, but files to download,
+check and host, and this environment cannot download them. A host-side mute sent through the server
+(a protocol change).
+
+## D-14 · English next to Ukrainian (stage 6)
+
+**Decision.** `i18n/en.ts` with the same keys as `uk.ts`. The `Messages` type (uk.ts with every string widened)
+makes a missing key or a wrong function signature a compile error; `languages.test.ts` also checks at runtime:
+same keys, same parameters, no empty strings, no Cyrillic in English, natural plurals ("1 point", "2nd place").
+App code imports `t` from `i18n/index.ts`, a live binding switched by `setLang()`; `<html lang>` follows.
+The first language is the saved choice, else Ukrainian when the browser lists Ukrainian (or nothing), else English.
+The UK · EN switch is on the home page, the team pages and the host header; on the projector the L key switches.
+Quotes around answers come from the dictionary too («…» / “…”).
+
+**Why.** Students include international ones; a switch is cheap once all text lives in one place
+(the rule enforced since stage 1 by `noHardcodedText.test.ts`). Quiz content stays in the language the host wrote it.
+
+**Limits.** Switching language re-mounts the app (the page stays, sockets reconnect in about a second);
+switching mid-question is rare enough for that.
+
+**Alternatives.** react-i18next or FormatJS (pluralization rules, lazy loading; worth it with more languages,
+an extra dependency now); one global language chosen by the host for everyone (simpler, but forces a language
+on every phone).
+
+## D-15 · Client IP from the right end of X-Forwarded-For (audit A-01)
+
+**Decision.** `client_ip()` reads `X-Forwarded-For` itself and takes the entry `TRUSTED_PROXY_HOPS` places from
+the right (Render: 1). `start.sh` no longer passes `--proxy-headers`.
+
+**Why.** Each proxy appends the address it saw, so only the right end is written by someone we trust.
+Uvicorn with `--forwarded-allow-ips='*'` took the left end, which the client writes: in the audit, 14 failed
+logins with forged headers got no 429. Render appends to the header and does not clear it.
+
+**Alternatives.** Listing Render's proxy addresses in `--forwarded-allow-ips` (Render does not publish a fixed list);
+a provider-specific header such as `CF-Connecting-IP` (undocumented on Render, could change).
+
+## D-16 · Hard rules before fuzzy matching: numbers and negation (audit A-04)
+
+**Decision.** Two answers are never similar if their numbers differ ("100" / "1000", "1991" / "1990") or if only one
+of them contains a negation word (не, ні, ніколи, not, no, never). Otherwise the score is unchanged.
+
+**Why.** Fuzzy scores treat "1000" as 85.7 % like "100" and "не франко" as 100 % like "франко" (token set),
+and both got the "likely correct" mark: one click would give points for a wrong answer.
+
+**Trade-off.** "Людовик XIV" and "Людовик 14" are now separate groups; the host judges both (one more click,
+no wrong points). Words that only contain "не" ("небо", "Нева") are not negations: the rule looks at whole words.
+
+## D-17 · Shortcuts never cancel a button's own Enter (audit A-05)
+
+**Decision.** Enter is a shortcut only when focus is not on a button, link or `role="button"`. Focusing a group
+card's button selects that card, so Y / N act on the group the keyboard user is on.
+
+**Why.** The global Enter handler called `preventDefault()`, so Tab + Enter on "Accept" judged nothing and opened the
+team list instead (WCAG 2.1.1). Found by the audit, not by the earlier tests, which clicked with a mouse.
+
+## D-18 · Free-plan operations: wake, back up, say what is happening (audit A-02, A-06, A-08–A-10)
+
+**Decision.**
+- `scripts/wake.py` wakes the API before a game; the home page shows "the server is waking up" and keeps checking
+  for up to two minutes instead of saying "unavailable" at once.
+- `scripts/backup.py` makes and verifies weekly copies (the free Postgres has none and expires after 30 days).
+- WebSocket connections from another site's Origin are closed with 4403 (scripts without Origin still work).
+- `GET /join/{code}` is limited per IP (`REST_LOOKUP_PER_MINUTE`, 120).
+- Vercel sends a Content-Security-Policy (no inline scripts, no framing; `data:` fonts are allowed because Vite
+  inlines small font files) and `nosniff`, `Referrer-Policy`, `X-Frame-Options`, `Permissions-Policy`.
+
+**Checked.** A full game in Chromium against the built frontend served with exactly these headers: 0 console errors
+(the first run found the blocked `data:` fonts, then fixed).
+
+**Not solved in code:** the CPU of the free instance (A-03) and the database plan (A-02) are hosting decisions.
+

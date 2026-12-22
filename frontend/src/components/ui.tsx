@@ -1,15 +1,15 @@
 // Small building blocks. All colors come from theme.css, so a redesign
 // changes the tokens there, not these components.
 
-import { useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
+import { useId, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react'
 
-import { t } from '../i18n/uk'
+import { t } from '../i18n'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 const variants: Record<Variant, string> = {
   primary: 'bg-primary text-primary-contrast hover:brightness-110',
-  secondary: 'border border-border bg-surface-raised text-text hover:border-primary',
+  secondary: 'border border-border-strong bg-surface-raised text-text hover:border-primary',
   danger: 'border border-danger/60 text-danger hover:bg-danger/10',
   ghost: 'text-muted hover:text-text',
 }
@@ -37,15 +37,25 @@ export function Field({
   hint,
   ...props
 }: InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
+  const id = useId()
   return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-sm text-muted">{label}</span>
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id} className="text-sm text-muted">
+        {label}
+      </label>
       <input
-        className="rounded-card border border-border bg-bg px-3 py-2.5 text-text outline-none focus:border-primary"
+        id={id}
+        // The hint is read after the label, but is not part of the field's name.
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="rounded-card border border-border-strong bg-bg px-3 py-2.5 text-text focus:border-primary"
         {...props}
       />
-      {hint && <span className="text-xs text-muted">{hint}</span>}
-    </label>
+      {hint && (
+        <span id={`${id}-hint`} className="text-xs text-muted">
+          {hint}
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -57,7 +67,7 @@ export function TextArea({
     <label className="flex flex-col gap-1.5">
       <span className="text-sm text-muted">{label}</span>
       <textarea
-        className="min-h-20 rounded-card border border-border bg-bg px-3 py-2.5 text-text outline-none focus:border-primary"
+        className="min-h-20 rounded-card border border-border-strong bg-bg px-3 py-2.5 text-text focus:border-primary"
         {...props}
       />
     </label>

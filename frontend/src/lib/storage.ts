@@ -27,6 +27,14 @@ function remove(key: string): void {
   }
 }
 
+// ---------- everyone ----------
+
+/** Interface language chosen with the UK / EN switch. */
+export const savedLang = {
+  get: () => read<string>('lang'),
+  set: (value: string) => write('lang', value),
+}
+
 // ---------- host ----------
 
 export const hostToken = {
@@ -39,6 +47,20 @@ export const hostToken = {
 export const screenTokens = {
   get: (gameId: number) => read<string>(`screen-token:${gameId}`),
   set: (gameId: number, token: string) => write(`screen-token:${gameId}`, token),
+}
+
+// ---------- screen ----------
+
+/** The room display remembers its format (Projector / TV / Hall) between games. */
+export const screenFormat = {
+  get: () => read<string>('screen-format'),
+  set: (format: string) => write('screen-format', format),
+}
+
+/** 'off' when the screen's sounds are muted. */
+export const screenSound = {
+  get: () => read<string>('screen-sound'),
+  set: (value: 'on' | 'off') => write('screen-sound', value),
 }
 
 // ---------- team ----------

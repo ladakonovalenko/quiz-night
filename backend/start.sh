@@ -14,8 +14,8 @@ fi
 
 # exec: uvicorn replaces this shell, so it receives SIGTERM from the platform directly
 # and can close WebSockets and stop question timers gracefully.
+# No --proxy-headers: uvicorn would take the LEFT-most X-Forwarded-For entry, which the
+# client controls. The app reads the header itself (TRUSTED_PROXY_HOPS, see app/config.py).
 exec uvicorn app.main:app \
   --host 0.0.0.0 \
-  --port "${PORT:-8000}" \
-  --proxy-headers \
-  --forwarded-allow-ips="${FORWARDED_ALLOW_IPS:-*}"
+  --port "${PORT:-8000}"

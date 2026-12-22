@@ -359,6 +359,42 @@ def test_rest_join_is_limited_per_ip(make_ws_app) -> None:
     assert response.status_code == 429
 
 
+def test_forged_x_forwarded_for_does_not_reset_the_limit(make_ws_app) -> None:
+    # Behind one proxy (Render): the proxy appends the real client IP on the right.
+    # A client that sends its own "X-Forwarded-For: <random>" must stay in one bucket.
+    with TestClient(make_ws_app(rest_auth_per_minute=3, trusted_proxy_hops=1)) as tc:
+        body = {"email": "nobody@example.com", "password": "whatever-password"}
+        statuses = [
+            tc.post(
+                "/auth/login",
+                json=body,
+                headers={"X-Forwarded-For": f"10.0.0.{i}, 203.0.113.7"},
+            ).status_code
+            for i in range(4)
+        ]
+    assert statuses == [401, 401, 401, 429]
+
+
+def test_different_real_clients_behind_the_proxy_have_separate_limits(make_ws_app) -> None:
+    with TestClient(make_ws_app(rest_auth_per_minute=1, trusted_proxy_hops=1)) as tc:
+        body = {"email": "nobody@example.com", "password": "whatever-password"}
+        first = tc.post("/auth/login", json=body, headers={"X-Forwarded-For": "203.0.113.7"})
+        second = tc.post("/auth/login", json=body, headers={"X-Forwarded-For": "198.51.100.9"})
+    assert (first.status_code, second.status_code) == (401, 401)
+
+
+def test_without_a_trusted_proxy_the_header_is_ignored(make_ws_app) -> None:
+    with TestClient(make_ws_app(rest_auth_per_minute=2)) as tc:
+        body = {"email": "nobody@example.com", "password": "whatever-password"}
+        statuses = [
+            tc.post(
+                "/auth/login", json=body, headers={"X-Forwarded-For": f"10.0.0.{i}"}
+            ).status_code
+            for i in range(3)
+        ]
+    assert statuses == [401, 401, 429]
+
+
 # ---------- game lifecycle edge cases ----------
 
 

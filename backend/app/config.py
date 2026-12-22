@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     # POST /join/{code}, per IP. In a bar all phones may share the router's IP, so not too low.
     rest_join_per_minute: int = Field(default=60, ge=1)
     rest_auth_per_minute: int = Field(default=10, ge=1)  # /auth/login and /auth/register, per IP
+    # GET /join/{code} ("does this game exist?"), per IP. Every player opens it once before
+    # joining, so higher than the join limit; it only slows down guessing codes (audit A-09).
+    rest_lookup_per_minute: int = Field(default=120, ge=1)
+    # How many proxies in front of the app append to X-Forwarded-For. The client IP is taken
+    # that many entries from the RIGHT: everything to the left can be forged by the client.
+    # 0 = no proxy (local run): use the socket address. Render: 1.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
 
     @property
     def frontend_origins(self) -> list[str]:

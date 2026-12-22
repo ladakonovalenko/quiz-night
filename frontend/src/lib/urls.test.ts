@@ -53,6 +53,12 @@ describe('game links', () => {
     expect(readScreenToken('')).toBeNull()
   })
 
+  it('adds the screen format to the fragment when the host chose one', () => {
+    const link = screenLink('https://quiz.app', 'K7MP4Q', 'tok', 'hall')
+    expect(link).toBe('https://quiz.app/screen/K7MP4Q#t=tok&f=hall')
+    expect(readScreenToken(new URL(link).hash)).toBe('tok')
+  })
+
   it('builds the QR join link', () => {
     expect(joinLink('https://quiz.app', 'K7MP4Q')).toBe('https://quiz.app/play/K7MP4Q')
   })

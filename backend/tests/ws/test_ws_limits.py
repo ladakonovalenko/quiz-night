@@ -87,3 +87,37 @@ def test_handshakes_per_ip_are_limited_before_the_token_is_checked(
 
         # REST is not affected: the limit is for WebSocket handshakes only.
         assert tc.get(f"/join/{s.code}").status_code == 200
+
+
+# ---------- Origin (audit A-08) and game lookups (audit A-09) ----------
+
+
+def test_websocket_from_a_foreign_origin_is_refused(tc: TestClient) -> None:
+    s = setup_game(tc)
+    url = screen_url(s)
+    with (
+        pytest.raises(WebSocketDisconnect) as error,
+        tc.websocket_connect(url, headers={"Origin": "https://evil.example"}) as ws,
+    ):
+        ws.receive_json()
+    assert error.value.code == CloseCode.FORBIDDEN
+
+
+def test_websocket_from_the_frontend_origin_works(tc: TestClient) -> None:
+    s = setup_game(tc)
+    # A trailing slash is the same origin.
+    for origin in ("http://localhost:5173", "http://localhost:5173/"):
+        with tc.websocket_connect(screen_url(s), headers={"Origin": origin}) as ws:
+            assert snapshot(ws)["role"] == "screen"
+
+
+def test_websocket_without_origin_is_allowed_for_scripts(tc: TestClient) -> None:
+    s = setup_game(tc)
+    with tc.websocket_connect(screen_url(s)) as ws:  # no Origin header, like seed.py
+        assert snapshot(ws)["role"] == "screen"
+
+
+def test_game_lookup_is_limited_per_ip(make_ws_app: Callable[..., FastAPI]) -> None:
+    with TestClient(make_ws_app(rest_lookup_per_minute=2)) as tc:
+        statuses = [tc.get("/join/ZZZZZZ").status_code for _ in range(3)]
+    assert statuses == [404, 404, 429]

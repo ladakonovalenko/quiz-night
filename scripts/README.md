@@ -32,3 +32,26 @@ python scripts/load_test.py --teams 50 --api http://localhost:8000,http://localh
 ```
 
 Results measured during development: see the "Load test" section of the main README.
+
+## wake.py
+
+Wakes a sleeping API (a free Render web service sleeps after 15 minutes without traffic) and waits until
+`GET /health` says `ok`. Run it 3-5 minutes before a game. Exit code 0 = awake, 1 = no answer in `--timeout`.
+
+```powershell
+python scripts/wake.py --api https://<your-service>.onrender.com
+```
+
+## backup.py
+
+Backs up PostgreSQL to `backups/quiz-YYYYMMDD-HHMMSS.dump` (pg_dump custom format; `backups/` is git-ignored)
+and checks the copy with `pg_restore --list`. The database URL comes from `BACKUP_DATABASE_URL` or is asked
+for with hidden input; the password goes to pg_dump through libpq environment variables, never on a command
+line. Uses a local `pg_dump` if installed, otherwise Docker (`postgres:16-alpine`).
+
+```powershell
+python scripts/backup.py --keep 8      # keep the 8 newest copies
+```
+
+Restore: `docs/AUDIT.md`, section 7.8. Both scripts are tested in `backend/tests/test_ops_scripts.py`.
+

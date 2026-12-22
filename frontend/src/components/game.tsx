@@ -1,11 +1,12 @@
 // Components shared by the host, team and screen zones.
 
 import { QRCodeSVG } from 'qrcode.react'
-import { useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 
 import { useGame } from '../game/context'
+import { placeMoves } from '../game/placeMoves'
 import { useCountdown } from '../game/useCountdown'
-import { errorText, t } from '../i18n/uk'
+import { errorText, t } from '../i18n'
 import type { Standing } from '../realtime/protocol'
 import { formatCountdown } from '../realtime/timeSync'
 
@@ -38,7 +39,9 @@ export function Timer({ size = 'md' }: { size?: 'md' | 'xl' }) {
     <div className="flex flex-col items-center gap-2" role="timer" aria-live="off">
       <span
         className={`font-display font-bold tabular-nums ${urgent ? 'text-danger' : 'text-primary'} ${
-          size === 'xl' ? 'text-[12vh] leading-none' : 'text-4xl'
+          urgent && size === 'xl' && left > 0 ? 'animate-[urgent_1s_ease-in-out_infinite]' : ''
+        } ${
+          size === 'xl' ? 'neon text-[calc(12vh*var(--s))] leading-none' : 'text-4xl'
         }`}
       >
         {formatCountdown(left)}
@@ -69,6 +72,8 @@ export function JoinQr({ url, size = 180 }: { url: string; size?: number }) {
 export function Leaderboard({ standings, size = 'md' }: { standings: Standing[]; size?: 'md' | 'xl' }) {
   const rows = useRef(new Map<number, HTMLLIElement>())
   const previousTops = useRef(new Map<number, number>())
+  // How many places each team moved with the last question (positive = up).
+  const moves = useMemo(() => placeMoves(standings), [standings])
 
   useLayoutEffect(() => {
     const newTops = new Map<number, number>()
@@ -99,17 +104,30 @@ export function Leaderboard({ standings, size = 'md' }: { standings: Standing[];
             if (el) rows.current.set(s.team_id, el)
             else rows.current.delete(s.team_id)
           }}
-          className={`flex items-center gap-4 rounded-card bg-surface-raised ${big ? 'px-[2vh] py-[1.2vh] text-[3.2vh]' : 'px-4 py-2.5'}`}
+          className={`flex items-center gap-4 rounded-card bg-surface-raised ${big ? 'px-[2vh] py-[1.2vh] text-[calc(3.2vh*var(--s))]' : 'px-4 py-2.5'}`}
         >
           <span className={`w-10 text-center font-bold ${s.place <= 3 ? 'text-primary' : 'text-muted'}`}>
             {s.place}
           </span>
           <span className="flex-1 truncate font-semibold">{s.name}</span>
+          <PlaceMove move={moves.get(s.team_id) ?? 0} />
           {s.delta > 0 && <span className="text-success">+{s.delta}</span>}
           <span className="w-16 text-right font-bold tabular-nums">{s.score}</span>
         </li>
       ))}
     </ol>
+  )
+}
+
+function PlaceMove({ move }: { move: number }) {
+  if (move === 0) return null
+  const up = move > 0
+  return (
+    <span className={`font-bold tabular-nums ${up ? 'text-success' : 'text-danger'}`} aria-label={up ? t.game.movedUp(move) : t.game.movedDown(-move)}>
+      <span aria-hidden="true">
+        {up ? '▲' : '▼'} {Math.abs(move)}
+      </span>
+    </span>
   )
 }
 

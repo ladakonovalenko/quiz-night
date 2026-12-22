@@ -182,6 +182,51 @@ def test_known_limit_token_set_merges_a_bare_first_name() -> None:
     assert [v.text for v in only.variants] == ["Іван Франко", "Іван"]
 
 
+# ---------- hard rules: numbers and negation (audit A-04) ----------
+
+
+@pytest.mark.parametrize(
+    ("a", "b"),
+    [("100", "1000"), ("1991", "1990"), ("12", "21"), ("2", "22"), ("1991", "1991 1992")],
+)
+def test_different_numbers_never_merge(a: str, b: str) -> None:
+    assert similarity(normalize_answer(a), normalize_answer(b)) == 0.0
+
+
+def test_number_question_groups_only_equal_numbers() -> None:
+    groups = group(["100", "100", "1000", "100 метрів"], correct=("100",))
+
+    assert shape(groups) == [["100", "100 метрів"], ["1000"]]
+    assert [g.likely_correct for g in groups] == [True, False]
+
+
+def test_same_number_with_a_unit_still_merges() -> None:
+    assert similarity("1991", "1991 рік") == 100.0
+
+
+@pytest.mark.parametrize("negated", ["не Франко", "точно не Франко", "ні, Франко", "not Franko"])
+def test_negated_answer_never_joins_the_plain_one(negated: str) -> None:
+    plain = "Franko" if negated.startswith("not") else "Франко"
+    assert similarity(normalize_answer(plain), normalize_answer(negated)) == 0.0
+
+
+def test_negated_answer_is_not_likely_correct() -> None:
+    groups = group(["Франко", "Франко", "не Франко"], correct=("Франко",))
+
+    assert shape(groups) == [["Франко"], ["не Франко"]]
+    assert [g.likely_correct for g in groups] == [True, False]
+
+
+def test_two_negated_spellings_still_merge() -> None:
+    assert similarity("не франко", "не франка") >= 85
+
+
+def test_words_that_only_contain_ne_are_not_negations() -> None:
+    # "небо", "нева": "не" is part of the word, not a separate word.
+    assert similarity("небо", "небо") == 100.0
+    assert len(group(["Нева", "Нева"], correct=("Нева",))) == 1
+
+
 # ---------- edge cases ----------
 
 

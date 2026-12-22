@@ -6,7 +6,7 @@ import { ApiError } from '../../api/http'
 import type { Question, QuestionInput, QuizDetail, Round } from '../../api/types'
 import { useHostToken } from '../../auth/context'
 import { Button, Card, ErrorText, Field, TextArea } from '../../components/ui'
-import { errorText, t } from '../../i18n/uk'
+import { errorText, t } from '../../i18n'
 import { moveId, parseVariants } from '../../lib/editor'
 
 export function QuizEditorPage() {
@@ -182,7 +182,7 @@ function RoundBlock({
         <span className="font-bold text-primary">{round.position}.</span>
         <input
           aria-label={t.editor.roundTitle}
-          className="flex-1 rounded-card border border-transparent bg-transparent px-2 py-1 text-lg font-semibold hover:border-border focus:border-primary focus:outline-none"
+          className="flex-1 rounded-card border border-transparent bg-transparent px-2 py-1 text-lg font-semibold hover:border-border focus:border-primary"
           value={title}
           maxLength={120}
           onChange={(e) => setTitle(e.target.value)}

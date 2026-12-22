@@ -4,7 +4,7 @@ import { Navigate, useLocation } from 'react-router'
 import { me } from '../api/endpoints'
 import { ApiError } from '../api/http'
 import type { Host, TokenResponse } from '../api/types'
-import { t } from '../i18n/uk'
+import { t } from '../i18n'
 import { hostToken } from '../lib/storage'
 import { AuthContext, useAuth } from './context'
 
