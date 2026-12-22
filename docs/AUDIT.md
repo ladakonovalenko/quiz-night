@@ -336,7 +336,7 @@ $env:REQUIRE_REDIS = "1"; pytest --cov=app
   - `alembic` — рядки «Running upgrade … -> 01d283fa17ff»;
   - `ruff` — «All checks passed»;
   - `mypy` — «Success»;
-  - `pytest` — **808 passed, 5 skipped**, «Required test coverage of 95.0% reached».
+  - `pytest` — **854 passed, 5 skipped** (після виправлень аудиту; на момент аудиту було 808), «Required test coverage of 95.0% reached».
 - **При помилці:**
   - `Activate.ps1` заблоковано → `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` (лише для твого користувача), потім знову активуй.
   - Падають тести Redis → перевір 7.3.
@@ -352,7 +352,7 @@ npm ci
 npm run typecheck; npm run lint; npm test; npm run build
 ```
 
-- **Що має бути:** 22 файли тестів, **178 passed**; `✓ built`; з'явиться папка `dist`.
+- **Що має бути:** 23 файли тестів, **186 passed**; `✓ built`; з'явиться папка `dist`.
 - **При помилці:**
   - `npm ci` падає на lock-файлі → перевір, що Node 22.
   - Збірка просить пам'ять → закрий інші програми.
@@ -471,7 +471,7 @@ docker compose exec -T postgres pg_restore -U quiz -d quiz --clean --if-exists /
 
 **Чому не «не готовий»:**
 - Ядро гри перевірено запуском і воно стійке: синхронний таймер, відсутність витоків відповідей, правильна поведінка при подвійних і запізнілих відповідях, одночасних діях і падінні сервера.
-- Тести зелені: 808 + 5 skip на бекенді, 178 на фронтенді.
+- Тести зелені: 854 + 5 skip на бекенді, 186 на фронтенді (після виправлень аудиту).
 - Залежності без відомих вразливостей.
 - Редизайн бекенд не зачепив.
 
