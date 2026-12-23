@@ -63,6 +63,10 @@ def update_game_status(old: GameState, new: GameState, now: datetime) -> None:
         Game.objects.filter(id=new.game_id).update(status=GameStatus.IN_PROGRESS, started_at=now)
     if old.phase != Phase.FINISHED and new.phase == Phase.FINISHED:
         Game.objects.filter(id=new.game_id).update(status=GameStatus.FINISHED, finished_at=now)
+        # Celery builds the results table once this transaction has committed.
+        from games.tasks import schedule_report
+
+        schedule_report(new.game_id)
 
 
 class StaleGameState(Exception):
