@@ -52,6 +52,36 @@ services:
       redis:
         condition: service_healthy
 
+  # Celery: background tasks (report after a game; hourly cleanup of stale games).
+  worker:
+    profiles: ["django", "scaling"]
+    build: ./backend_dj
+    command: celery -A config worker -Q quiz --loglevel=info --concurrency=2
+    env_file:
+      - path: .env
+        required: false
+    environment: &celery-env
+      DJANGO_SETTINGS_MODULE: config.settings.dev
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:-quiz}@postgres:5432/${POSTGRES_DB:-quiz}
+      REDIS_URL: redis://redis:6379/0
+      STATE_STORE: ${STATE_STORE:-redis}
+    depends_on: &celery-deps
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  beat:
+    profiles: ["django", "scaling"]
+    build: ./backend_dj
+    # Only ONE beat may run, or periodic tasks are queued twice (they are idempotent anyway).
+    command: celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    env_file:
+      - path: .env
+        required: false
+    environment: *celery-env
+    depends_on: *celery-deps
+
   # Two instances behind nginx: the scaling demo (docs/SCALING.md).
   #   docker compose --profile scaling up --build
   # API on http://localhost:8080 (round-robin over web1 and web2).
