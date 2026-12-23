@@ -7,6 +7,7 @@ group events to the browser — only those meant for its role (and team).
 
 import json
 import logging
+import time
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -15,6 +16,8 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from pydantic import ValidationError
 
 from common.client_ip import client_ip_from_scope
+from common.metrics import ANSWERS, WS_COMMAND_SECONDS
+from common.observability import game_code_var
 from common.runtime import SCOPE_KEY, Runtime
 from games.engine.clock import to_ms
 from games.engine.errors import EngineError
@@ -75,6 +78,8 @@ class GameConsumer(AsyncWebsocketConsumer):
     # ---------- connect ----------
 
     async def connect(self) -> None:
+        # This consumer's task: every log line from here on names the game.
+        game_code_var.set(str(self.scope["url_route"]["kwargs"]["code"]).upper()[:12])
         settings = self.runtime.settings
         # Accept first: only an accepted socket can be closed with our own code and reason.
         headers = [(b"x-quiz-instance", settings.instance_name.encode())]
@@ -186,10 +191,15 @@ class GameConsumer(AsyncWebsocketConsumer):
         except ValidationError as error:
             return error_message("invalid_message", short_validation_error(error))
 
+        is_answer = envelope.type == "submit_answer" and connection.actor.role == Role.TEAM
+        started = time.perf_counter()
         try:
             await self.hub.handle(connection.game_id, connection.actor, command)
+            if is_answer:
+                ANSWERS.labels("accepted").inc()
         except EngineError as error:
-            if envelope.type == "submit_answer" and connection.actor.role == Role.TEAM:
+            if is_answer:
+                ANSWERS.labels("rejected").inc()
                 # Answers get their own, friendlier rejection message.
                 return message(
                     "answer_rejected", {"reason": error.code.value, "message": error.message}
@@ -200,6 +210,8 @@ class GameConsumer(AsyncWebsocketConsumer):
         except Exception:
             logger.exception("Failed to handle %s in game %s", envelope.type, connection.game_id)
             return error_message("internal_error", "Something went wrong, try again")
+        finally:
+            WS_COMMAND_SECONDS.labels(envelope.type).observe(time.perf_counter() - started)
         return None
 
     # ---------- outgoing (group events) ----------

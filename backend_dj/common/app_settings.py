@@ -64,6 +64,16 @@ class AppSettings(BaseSettings):
     # (instances x this) + workers below the server's max_connections (often 100, or
     # much less on small hosted plans).
     db_pool_size: int = Field(default=10, ge=0, le=100)
+    # ---------- observability ----------
+    # text = readable lines (dev); json = one JSON object per line (prod, log collectors).
+    log_format: Literal["text", "json"] = "text"
+    log_level: str = "INFO"
+    # Errors go to Sentry only when this is set; empty = Sentry is not even imported.
+    sentry_dsn: str = ""
+    sentry_traces_sample_rate: float = Field(default=0.0, ge=0.0, le=1.0)
+    # GET /metrics: empty = open (keep it off the internet: nginx blocks it in prod);
+    # set = the scraper must send "Authorization: Bearer <token>".
+    metrics_token: str = ""
     # Celery broker; empty = the same Redis as REDIS_URL.
     celery_broker_url: str = ""
     # Background cleanup: a lobby nobody started, or a game with no new question, for this
