@@ -12,7 +12,7 @@ import pytest
 from starlette.testclient import TestClient
 
 from games.engine.clock import FakeClock
-from tests.ws.helpers import ok, receive_until, send, snapshot
+from tests.ws.helpers import ok, receive_until, send, snapshot, ws_ticket
 
 SEED_PATH = Path(__file__).resolve().parents[3] / "scripts" / "seed.py"
 EMAIL, PASSWORD, NAME = "demo@example.com", "demo-password-123", "Демо-ведучий"
@@ -37,7 +37,9 @@ def run_seed(tc: TestClient):
 
 
 def auth(tc: TestClient) -> dict[str, str]:
-    token = ok(tc.post("/auth/login", json={"email": EMAIL, "password": PASSWORD}))["access_token"]
+    ok(tc.post("/auth/login", json={"email": EMAIL, "password": PASSWORD}))
+    token = tc.cookies["qn_access"]  # the token is an httpOnly cookie now (S-08)
+    tc.cookies.clear()
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -96,7 +98,7 @@ def test_demo_quiz_plays_from_lobby_to_podium(tc: TestClient, clock: FakeClock) 
 
     host_token = headers["Authorization"].removeprefix("Bearer ")
     with (
-        tc.websocket_connect(f"/ws/games/{code}?token={host_token}") as host,
+        tc.websocket_connect(f"/ws/games/{code}?ticket={ws_ticket(tc, host_token, code)}") as host,
         tc.websocket_connect(f"/ws/games/{code}?team_token={teams['Знавці']['team_token']}") as a,
         tc.websocket_connect(f"/ws/games/{code}?team_token={teams['Сміливці']['team_token']}") as b,
     ):

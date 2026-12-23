@@ -27,7 +27,7 @@ def test_full_game_with_two_teams(tc: TestClient, settings: Settings, clock: Fak
     cats, owls = s.team_ids["Котики"], s.team_ids["Сови"]
 
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(screen_url(s)) as screen,
         tc.websocket_connect(team_url(s, "Котики")) as team_a,
         tc.websocket_connect(team_url(s, "Сови")) as team_b,

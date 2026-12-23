@@ -5,6 +5,7 @@
 import { devices, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
 export const API = process.env.E2E_API ?? 'http://localhost:8000'
+export const WEB = process.env.E2E_WEB ?? 'http://localhost:5173'
 
 export interface QuestionSpec {
   text: string
@@ -12,10 +13,14 @@ export interface QuestionSpec {
   answer_time_sec?: number
 }
 
+/** The host's sign-in cookies (S-08), as the API set them. */
+export type HostCookies = Record<'qn_access' | 'qn_refresh' | 'qn_csrf', string>
+
 export interface GameSetup {
   hostEmail: string
   hostPassword: string
   hostToken: string
+  hostCookies: HostCookies
   gameId: number
   code: string
   screenToken: string
@@ -37,7 +42,25 @@ async function api<T>(method: string, path: string, body?: unknown, token?: stri
 interface TestHost {
   hostEmail: string
   hostPassword: string
-  hostToken: string
+  hostToken: string // the access token, sent by these helpers as a Bearer header
+  hostCookies: HostCookies
+}
+
+/** Signs up and returns the cookies the API set (the body has no token any more). */
+export async function signUp(email: string, password: string): Promise<HostCookies> {
+  const response = await fetch(`${API}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password, display_name: 'E2E host' }),
+  })
+  if (!response.ok) throw new Error(`register: ${response.status} ${await response.text()}`)
+  const cookies: Record<string, string> = {}
+  for (const header of response.headers.getSetCookie()) {
+    const [pair] = header.split(';')
+    const [name, ...value] = (pair ?? '').split('=')
+    if (name) cookies[name.trim()] = value.join('=')
+  }
+  return cookies as HostCookies
 }
 
 let testHost: Promise<TestHost> | null = null
@@ -50,20 +73,16 @@ function host(): Promise<TestHost> {
   testHost ??= (async () => {
     const unique = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`
     const hostEmail = `e2e-${unique}@example.com`
-    const hostPassword = `e2e-pass-${unique}`
-    const { access_token: hostToken } = await api<{ access_token: string }>('POST', '/auth/register', {
-      email: hostEmail,
-      password: hostPassword,
-      display_name: 'E2E host',
-    })
-    return { hostEmail, hostPassword, hostToken }
+    const hostPassword = `night-quiz-lviv-${Math.random().toString(36).slice(2, 10)}`
+    const hostCookies = await signUp(hostEmail, hostPassword)
+    return { hostEmail, hostPassword, hostToken: hostCookies.qn_access, hostCookies }
   })()
   return testHost
 }
 
 /** A quiz with the given questions and a new game of it, in the lobby. */
 export async function setUpGame(questions: QuestionSpec[]): Promise<GameSetup> {
-  const { hostEmail, hostPassword, hostToken } = await host()
+  const { hostEmail, hostPassword, hostToken, hostCookies } = await host()
   const unique = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`
   const quiz = await api<{ id: number }>('POST', '/quizzes', { title: `E2E quiz ${unique}` }, hostToken)
   const round = await api<{ id: number }>('POST', `/quizzes/${quiz.id}/rounds`, { title: 'Round one' }, hostToken)
@@ -76,7 +95,15 @@ export async function setUpGame(questions: QuestionSpec[]): Promise<GameSetup> {
     { quiz_id: quiz.id },
     hostToken,
   )
-  return { hostEmail, hostPassword, hostToken, gameId: game.id, code: game.code, screenToken: game.screen_token }
+  return {
+    hostEmail,
+    hostPassword,
+    hostToken,
+    hostCookies,
+    gameId: game.id,
+    code: game.code,
+    screenToken: game.screen_token,
+  }
 }
 
 /** A browser context in English (the language the selectors below use). */
@@ -90,14 +117,23 @@ export const hostContext = (browser: Browser) => context(browser, { viewport: { 
 export const phoneContext = (browser: Browser) => context(browser, { ...devices['Pixel 7'] })
 export const screenContext = (browser: Browser) => context(browser, { viewport: { width: 1280, height: 720 } })
 
-/** The host's game page, signed in by storing the token (the sign-in form has its own test). */
+/** Signs a browser context in by giving it the host's cookies (the form has its own test). */
+export async function signInContext(ctx: BrowserContext, cookies: HostCookies): Promise<void> {
+  await ctx.addCookies([
+    { name: 'qn_access', value: cookies.qn_access, url: WEB, httpOnly: true, sameSite: 'Lax' },
+    { name: 'qn_refresh', value: cookies.qn_refresh, url: `${WEB}/api/auth/`, httpOnly: true, sameSite: 'Lax' },
+    { name: 'qn_csrf', value: cookies.qn_csrf, url: WEB, sameSite: 'Lax' },
+  ])
+}
+
+/** The host's game page, signed in with cookies. */
 export async function openHost(ctx: BrowserContext, setup: GameSetup): Promise<Page> {
+  await signInContext(ctx, setup.hostCookies)
   await ctx.addInitScript(
-    ([token, gameId, screenToken]) => {
-      localStorage.setItem('quiz-night:host-token', JSON.stringify(token))
+    ([gameId, screenToken]) => {
       localStorage.setItem(`quiz-night:screen-token:${gameId}`, JSON.stringify(screenToken))
     },
-    [setup.hostToken, setup.gameId, setup.screenToken] as const,
+    [setup.gameId, setup.screenToken] as const,
   )
   const page = await ctx.newPage()
   await page.goto(`/host/games/${setup.gameId}`)

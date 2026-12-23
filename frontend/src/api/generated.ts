@@ -20,6 +20,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Revokes the refresh token and clears the cookies. Always 204. */
+        post: operations["auth_logout_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/me": {
         parameters: {
             query?: never;
@@ -36,6 +53,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description New cookies for a valid refresh cookie. The used refresh token is blacklisted, so
+         *     a stolen copy works at most once and then never again (rotation, S-07).
+         */
+        post: operations["auth_refresh_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/register": {
         parameters: {
             query?: never;
@@ -46,6 +83,23 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["auth_register_create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/ws-ticket": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description A one-time, 30-second ticket that opens the host's WebSocket of one game. */
+        post: operations["auth_ws_ticket_create"];
         delete?: never;
         options?: never;
         head?: never;
@@ -488,6 +542,10 @@ export interface components {
         ScreenToken: {
             screen_token: string;
         };
+        /** @description Answer of register / login / refresh. The tokens are in httpOnly cookies. */
+        SignedIn: {
+            host: components["schemas"]["Host"];
+        };
         /**
          * @description * `lobby` - Lobby
          *     * `in_progress` - In Progress
@@ -512,17 +570,15 @@ export interface components {
             name: string;
             team_token: string;
         };
-        TokenResponse: {
-            access_token: string;
-            /** @default bearer */
-            token_type?: components["schemas"]["TokenTypeEnum"];
-            host: components["schemas"]["Host"];
+        WsTicket: {
+            ticket: string;
+            /** @description seconds; the ticket works once */
+            expires_in: number;
         };
-        /**
-         * @description * `bearer` - bearer
-         * @enum {string}
-         */
-        TokenTypeEnum: "bearer";
+        /** @description Unknown fields are an error (pydantic extra="forbid"): a typo is not silently ignored. */
+        WsTicketRequestRequest: {
+            game_code: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -550,8 +606,26 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenResponse"];
+                    "application/json": components["schemas"]["SignedIn"];
                 };
+            };
+        };
+    };
+    auth_logout_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No response body */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -574,6 +648,25 @@ export interface operations {
             };
         };
     };
+    auth_refresh_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedIn"];
+                };
+            };
+        };
+    };
     auth_register_create: {
         parameters: {
             query?: never;
@@ -592,7 +685,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenResponse"];
+                    "application/json": components["schemas"]["SignedIn"];
+                };
+            };
+        };
+    };
+    auth_ws_ticket_create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WsTicketRequestRequest"];
+            };
+        };
+        responses: {
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WsTicket"];
                 };
             };
         };

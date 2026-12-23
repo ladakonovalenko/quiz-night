@@ -17,7 +17,7 @@ def test_sockets_and_answers_are_counted(tc: TestClient) -> None:
     handled = value("quiz_ws_command_seconds_count", {"type": "submit_answer"})
 
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as cats,
         tc.websocket_connect(team_url(s, "Сови")) as owls,
     ):

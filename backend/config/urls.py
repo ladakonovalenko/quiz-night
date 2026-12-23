@@ -1,11 +1,19 @@
 from django.conf import settings
 from django.contrib import admin
-from django.urls import path
+from django.urls import path, re_path
 from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
-from accounts.views import LoginView, MeView, RegisterView
+from accounts.views import (
+    LoginView,
+    LogoutView,
+    MeView,
+    RefreshView,
+    RegisterView,
+    WsTicketView,
+)
 from common.admin_security import limited_admin_login
+from common.spa import spa
 from common.views import HealthView, MetricsView, ReadyView
 from games.views import (
     GameDetailView,
@@ -35,6 +43,9 @@ urlpatterns = [
     path("auth/register", RegisterView.as_view(), name="register"),
     path("auth/login", LoginView.as_view(), name="login"),
     path("auth/me", MeView.as_view(), name="me"),
+    path("auth/refresh", RefreshView.as_view(), name="refresh"),
+    path("auth/logout", LogoutView.as_view(), name="logout"),
+    path("auth/ws-ticket", WsTicketView.as_view(), name="ws-ticket"),
     # quiz editor
     path("quizzes", QuizListView.as_view(), name="quizzes"),
     path("quizzes/<str:quiz_id>", QuizDetailView.as_view(), name="quiz"),
@@ -64,6 +75,8 @@ urlpatterns = [
     path("docs", RedirectView.as_view(url="/api/docs", permanent=True)),
     path("redoc", RedirectView.as_view(url="/api/docs", permanent=True)),
     path("openapi.json", RedirectView.as_view(url="/api/schema", permanent=True)),
+    # Last: everything else is the built app (FRONTEND_DIST), or a JSON 404 without it.
+    re_path(r"^(?P<path>.*)$", spa, name="spa"),
 ]
 
 handler404 = "common.errors.json_404"

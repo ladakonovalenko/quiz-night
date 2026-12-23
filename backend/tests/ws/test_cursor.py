@@ -66,7 +66,7 @@ def test_postgres_can_rebuild_the_game_after_every_command(
         assert_db_matches_live(tc, settings, s, step)
 
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as a,
         tc.websocket_connect(team_url(s, "Сови")) as b,
     ):
@@ -144,7 +144,7 @@ def test_quiz_edited_during_the_game_does_not_change_a_rebuilt_game(
     """The quiz may be edited while a game runs (questions nobody answered yet).
     A game rebuilt from Postgres must keep what it started with."""
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")
@@ -172,7 +172,7 @@ def test_a_stale_writer_is_rejected_and_its_answers_rolled_back(
     from realtime.persistence import StaleGameState, persist_changes
 
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")
@@ -213,7 +213,7 @@ def test_phase_check_constraint_lists_every_engine_phase() -> None:
 @pytest.mark.parametrize("backend", ["memory"], indirect=True)
 def test_screen_link_still_works_after_rebuild(tc: TestClient, make_ws_app) -> None:
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")

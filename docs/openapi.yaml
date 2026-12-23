@@ -21,8 +21,17 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenResponse'
+                $ref: '#/components/schemas/SignedIn'
           description: ''
+  /auth/logout:
+    post:
+      operationId: auth_logout_create
+      description: Revokes the refresh token and clears the cookies. Always 204.
+      tags:
+      - auth
+      responses:
+        '204':
+          description: No response body
   /auth/me:
     get:
       operationId: auth_me_retrieve
@@ -36,6 +45,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Host'
+          description: ''
+  /auth/refresh:
+    post:
+      operationId: auth_refresh_create
+      description: |-
+        New cookies for a valid refresh cookie. The used refresh token is blacklisted, so
+        a stolen copy works at most once and then never again (rotation, S-07).
+      tags:
+      - auth
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SignedIn'
           description: ''
   /auth/register:
     post:
@@ -53,7 +77,29 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenResponse'
+                $ref: '#/components/schemas/SignedIn'
+          description: ''
+  /auth/ws-ticket:
+    post:
+      operationId: auth_ws_ticket_create
+      description: A one-time, 30-second ticket that opens the host's WebSocket of
+        one game.
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/WsTicketRequestRequest'
+        required: true
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WsTicket'
           description: ''
   /games:
     get:
@@ -1030,6 +1076,15 @@ components:
           type: string
       required:
       - screen_token
+    SignedIn:
+      type: object
+      description: Answer of register / login / refresh. The tokens are in httpOnly
+        cookies.
+      properties:
+        host:
+          $ref: '#/components/schemas/Host'
+      required:
+      - host
     StatusEnum:
       enum:
       - lobby
@@ -1085,25 +1140,26 @@ components:
       - name
       - team_id
       - team_token
-    TokenResponse:
+    WsTicket:
       type: object
       properties:
-        access_token:
+        ticket:
           type: string
-        token_type:
-          allOf:
-          - $ref: '#/components/schemas/TokenTypeEnum'
-          default: bearer
-        host:
-          $ref: '#/components/schemas/Host'
+        expires_in:
+          type: integer
+          description: seconds; the ticket works once
       required:
-      - access_token
-      - host
-    TokenTypeEnum:
-      enum:
-      - bearer
-      type: string
-      description: '* `bearer` - bearer'
+      - expires_in
+      - ticket
+    WsTicketRequestRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        game_code:
+          type: string
+      required:
+      - game_code
   securitySchemes:
     bearerAuth:
       type: http

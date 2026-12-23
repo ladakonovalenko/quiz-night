@@ -61,8 +61,8 @@ def test_screen_and_host_limits(tc: TestClient) -> None:
         tc.websocket_connect(screen_url(s)) as s1,
         tc.websocket_connect(screen_url(s)) as s2,
         tc.websocket_connect(screen_url(s)) as s3,
-        tc.websocket_connect(host_url(s)) as h1,
-        tc.websocket_connect(host_url(s)) as h2,
+        tc.websocket_connect(host_url(s, tc)) as h1,
+        tc.websocket_connect(host_url(s, tc)) as h2,
     ):
         for ws in (s1, s2, s3, h1, h2):
             snapshot(ws)

@@ -81,7 +81,7 @@ async def test_bearer_without_token_and_other_schemes(client: AsyncClient) -> No
 
 async def test_password_rules(client: AsyncClient) -> None:
     short = await client.post(
-        "/auth/register", json={"email": "a@b.co", "password": "short", "display_name": "A"}
+        "/auth/register", json={"email": "a@b.co", "password": "zq7#k", "display_name": "A"}
     )
     assert "at least 8" in fields(short)["password"]
     not_text = await client.post(
@@ -92,7 +92,7 @@ async def test_password_rules(client: AsyncClient) -> None:
         "/auth/register", json={"email": "a@b.co", "password": "ї" * 37, "display_name": "A"}
     )
     assert "72 bytes" in fields(too_many_bytes)["password"]
-    assert "short" not in short.text  # submitted values are never echoed
+    assert "zq7#k" not in short.text  # submitted values are never echoed
 
 
 async def test_swagger_ui_and_schema_list_the_old_routes(client: AsyncClient) -> None:

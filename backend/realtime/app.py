@@ -145,6 +145,17 @@ def redis_client(settings: AppSettings) -> Redis:
     return Redis(connection_pool=pool)
 
 
+def _tickets(settings: AppSettings) -> Any:
+    """Host WebSocket tickets: in Redis when instances share it, else in this process."""
+    from accounts.tickets import MemoryTickets, RedisTickets
+
+    if settings.state_store == "memory":
+        return MemoryTickets()
+    return RedisTickets.from_url(
+        settings.redis_url, settings.redis_prefix, settings.redis_timeout_seconds
+    )
+
+
 def create_hub_service(
     settings: AppSettings, clock: Clock, sleeper: Sleeper | None, layer: Any
 ) -> HubService:
@@ -207,6 +218,7 @@ def create_app(
             "layer_alias": alias,
             "broadcaster": hub_service.broadcaster,
             "hub": hub_service.hub,
+            "ws_tickets": _tickets(settings),
         },
         managed=[hub_service],
     )

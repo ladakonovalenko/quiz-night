@@ -37,6 +37,7 @@ WS_HANDSHAKES_PER_MINUTE above the number of teams; --run-time is a safety stop)
 """
 
 import json
+import logging
 import random
 import re
 import statistics
@@ -190,6 +191,17 @@ def _report(environment: Environment, **_: Any) -> None:
 
 @events.test_start.add_listener
 def _create_games(environment: Environment, **_: Any) -> None:
+    try:
+        _setup(environment)
+    except Exception:
+        # Without games every team fails at once and the run would idle until --run-time.
+        logging.getLogger(__name__).exception("Setting up the games failed: stopping")
+        if environment.runner is not None:
+            gevent.spawn_later(0.1, environment.runner.quit)
+        raise
+
+
+def _setup(environment: Environment) -> None:
     options = environment.parsed_options
     assert options is not None
     RUN.outcomes.clear()
@@ -200,15 +212,19 @@ def _create_games(environment: Environment, **_: Any) -> None:
     users, per_game = options.num_users, options.teams_per_game
     unique = uuid.uuid4().hex[:10]
     session = requests.Session()
-    token = session.post(
+    session.post(
         f"{RUN.host_url}/auth/register",
         json={
             "email": f"load-{unique}@example.com",
-            "password": f"load-pass-{unique}",
+            # Not like the email: the server refuses passwords similar to it (S-10).
+            "password": f"night-quiz-{uuid.uuid4().hex}",
             "display_name": "Load host",
         },
         timeout=10,
-    ).json()["access_token"]
+    ).raise_for_status()
+    # The token arrives as an httpOnly cookie (S-08): a program sends it as a Bearer header.
+    token = session.cookies["qn_access"]
+    session.cookies.clear()
     session.headers["Authorization"] = f"Bearer {token}"
     quiz = session.post(f"{RUN.host_url}/quizzes", json={"title": f"Load {unique}"}).json()
     round_ = session.post(f"{RUN.host_url}/quizzes/{quiz['id']}/rounds", json={"title": "R"}).json()
@@ -257,8 +273,14 @@ def _play(game: Game) -> None:
     deadline = time.monotonic() + 120
     while game.connected < game.expected and time.monotonic() < deadline:
         gevent.sleep(0.2)
+    ticket = requests.post(  # a one-time ticket for the host's socket (S-08)
+        f"{RUN.host_url}/auth/ws-ticket",
+        json={"game_code": game.code},
+        headers={"Authorization": f"Bearer {game.host_token}"},
+        timeout=30,
+    ).json()["ticket"]
     ws = websocket.create_connection(
-        _ws_url(game.code, f"token={game.host_token}"), timeout=60, suppress_origin=True
+        _ws_url(game.code, f"ticket={ticket}"), timeout=60, suppress_origin=True
     )
 
     def send(type_: str, payload: dict[str, Any] | None = None) -> None:

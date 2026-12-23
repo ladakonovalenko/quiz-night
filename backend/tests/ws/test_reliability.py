@@ -44,7 +44,7 @@ def test_game_survives_a_server_restart(
     with TestClient(make_ws_app()) as old_server:
         s = setup_game(old_server)
         with (
-            old_server.websocket_connect(host_url(s)) as host,
+            old_server.websocket_connect(host_url(s, old_server)) as host,
             old_server.websocket_connect(team_url(s, "Котики")) as team,
         ):
             snapshot(host)
@@ -59,7 +59,7 @@ def test_game_survives_a_server_restart(
     clock.advance(seconds=10)
     with (
         TestClient(make_ws_app()) as new_server,
-        new_server.websocket_connect(host_url(s)) as host,
+        new_server.websocket_connect(host_url(s, new_server)) as host,
         new_server.websocket_connect(team_url(s, "Сови")) as owls,
     ):
         snap = snapshot(host)
@@ -83,7 +83,9 @@ def test_two_instances_share_one_game(make_ws_app) -> None:
     with TestClient(make_ws_app()) as server_a, TestClient(make_ws_app()) as server_b:
         s = setup_game(server_a)
         with (
-            server_a.websocket_connect(host_url(s)) as host,  # host's laptop -> instance A
+            server_a.websocket_connect(
+                host_url(s, server_a)
+            ) as host,  # host's laptop -> instance A
             server_b.websocket_connect(screen_url(s)) as screen,  # projector -> instance B
             server_b.websocket_connect(team_url(s, "Котики")) as team,  # phone -> instance B
         ):
@@ -110,7 +112,7 @@ def test_question_closes_exactly_once_with_timers_on_two_instances(
     with TestClient(make_ws_app()) as server_a, TestClient(make_ws_app()) as server_b:
         s = setup_game(server_a)
         with (
-            server_a.websocket_connect(host_url(s)) as host,
+            server_a.websocket_connect(host_url(s, server_a)) as host,
             server_b.websocket_connect(team_url(s, "Котики")) as team,
         ):
             snapshot(host)
@@ -139,7 +141,7 @@ def test_snapshot_and_broadcast_do_not_duplicate_events(make_ws_app) -> None:
     prevents it is tested deterministically in test_realtime_units.py."""
     with TestClient(make_ws_app()) as server:
         s = setup_game(server, teams=())
-        with server.websocket_connect(host_url(s)) as host:
+        with server.websocket_connect(host_url(s, server)) as host:
             snapshot(host)
             from tests.ws.helpers import join
 
@@ -160,7 +162,7 @@ def test_game_survives_redis_losing_its_data_mid_question(
     s = setup_game(tc)
     q1 = s.question_ids[0]
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as cats,
         tc.websocket_connect(team_url(s, "Сови")) as owls,
     ):

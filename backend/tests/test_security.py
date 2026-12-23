@@ -30,10 +30,11 @@ def test_verify_rejects_password_longer_than_bcrypt_limit_and_foreign_hashes() -
     assert not verify_password("anything", "!unusable-password")
 
 
-def test_access_token_has_the_old_claims() -> None:
+def test_access_token_claims() -> None:
     claims = jwt.decode(make_token(42), TEST_JWT_SECRET, algorithms=["HS256"])
     assert claims["sub"] == "42" and claims["type"] == "host"
-    assert set(claims) == {"sub", "type", "iat", "exp"}
+    # jti since S-07: the blacklist identifies (refresh) tokens by it.
+    assert set(claims) == {"sub", "type", "iat", "exp", "jti"}
     assert HostAccessToken(make_token(42))["sub"] == "42"
 
 
@@ -76,10 +77,12 @@ def test_token_hash_matches_only_its_token() -> None:
     assert not tokens_match(generate_token(), stored)
 
 
-def test_a_token_from_the_fastapi_version_is_still_accepted() -> None:
-    # The old server signed {"sub", "type", "iat", "exp"} without "jti" with the same secret:
-    # hosts stay logged in when the backend is switched.
+def test_a_token_from_the_fastapi_version_is_no_longer_accepted() -> None:
+    """The old server signed {"sub", "type", "iat", "exp"} without "jti", valid 12 h, and
+    the browser kept it in localStorage. Since S-07/S-08 tokens carry a jti and live in
+    httpOnly cookies: after the switch a host signs in once more (DECISIONS D-63)."""
     now = datetime.now(UTC)
     payload = {"sub": "42", "type": "host", "iat": now, "exp": now + timedelta(minutes=5)}
     old = jwt.encode(payload, TEST_JWT_SECRET, algorithm="HS256")
-    assert HostAccessToken(old)["sub"] == "42"
+    with pytest.raises(TokenError):
+        HostAccessToken(old)

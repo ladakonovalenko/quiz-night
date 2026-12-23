@@ -9,6 +9,12 @@ export default defineConfig({
   envDir: '..',
   server: {
     port: 5173,
+    // The API on the app's own origin, like in production (S-08: first-party cookies).
+    // The backend strips /api itself; sockets keep their /ws path.
+    proxy: {
+      '/api': { target: process.env.VITE_PROXY_TARGET ?? 'http://localhost:8000' },
+      '/ws': { target: process.env.VITE_PROXY_TARGET ?? 'http://localhost:8000', ws: true },
+    },
   },
   test: {
     // Logic tests run in Node. Component tests switch to a browser-like DOM with a

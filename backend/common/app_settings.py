@@ -44,7 +44,19 @@ class AppSettings(BaseSettings):
 
     jwt_secret: str = DEFAULT_JWT_SECRET
     jwt_algorithm: str = "HS256"
-    jwt_expires_minutes: int = 720
+    # S-07: a short access token (the cookie the API reads on every call) and a long
+    # refresh token that is rotated on use and revoked on logout.
+    jwt_access_minutes: int = Field(default=15, ge=1, le=24 * 60)
+    jwt_refresh_days: int = Field(default=14, ge=1, le=90)
+    # S-08: host tokens live in httpOnly cookies. Secure (HTTPS only) is on in production;
+    # empty = decided by APP_ENV. The browser reaches the API under this path prefix on
+    # the app's own site (Render serves both, nginx and Vite proxy /api); the prefix is
+    # stripped before routing, so /auth/login and /api/auth/login are the same view.
+    cookie_secure: bool | None = None
+    api_path_prefix: str = Field(default="/api", pattern=r"^(/[A-Za-z0-9_-]+)?$")
+    # Where the built frontend (npm run build -> dist) is; empty or missing = the API
+    # does not serve the app (development: Vite serves it).
+    frontend_dist: str = ""
     # Cost factor: 12 is a sane production default; tests lower it for speed.
     bcrypt_rounds: int = Field(default=12, ge=4, le=16)
 
@@ -103,6 +115,10 @@ class AppSettings(BaseSettings):
     instance_name: str = ""
     # How many proxies in front of the app append to X-Forwarded-For (Render: 1, nginx: 1).
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.app_env == "prod" if self.cookie_secure is None else self.cookie_secure
 
     @property
     def frontend_origins(self) -> list[str]:

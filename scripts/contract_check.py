@@ -122,7 +122,7 @@ async def run(base: str) -> list[tuple[str, Any]]:
             "/auth/register",
             json={"email": email, "password": "password-123", "display_name": "  Ведуча   Оля "},
         )
-        token = r.json()["access_token"]
+        token = host_token(http, r)
         H = {"Authorization": f"Bearer {token}"}
         for label, body in [
             ("dup-case", {"email": email.lower(), "password": "password-123", "display_name": "X"}),
@@ -186,7 +186,7 @@ async def run(base: str) -> list[tuple[str, Any]]:
                 "display_name": "Other",
             },
         )
-        H2 = {"Authorization": f"Bearer {r2.json()['access_token']}"}
+        H2 = {"Authorization": f"Bearer {host_token(http, r2)}"}
 
         # ---------- quizzes ----------
         await call("quizzes:empty", "GET", "/quizzes", headers=H)
@@ -460,16 +460,29 @@ async def run(base: str) -> list[tuple[str, Any]]:
                 )
 
         u = f"{ws_base}/ws/games/{code}"
+
+        async def host_q(bearer: str = token, game: str = code) -> str:
+            """The host's socket credentials: a one-time ticket where the server has them
+            (Django after S-08), the JWT itself on the FastAPI version."""
+            ticket = await http.post(
+                "/auth/ws-ticket",
+                json={"game_code": game},
+                headers={"Authorization": f"Bearer {bearer}"},
+            )
+            if ticket.status_code == 201:
+                return f"ticket={ticket.json()['ticket']}"
+            return f"token={bearer}"
+
         await close_code("ws:no-token", u)
-        await close_code("ws:two-tokens", f"{u}?token={token}&team_token={cats['team_token']}")
-        await close_code("ws:bad-code", f"{ws_base}/ws/games/ab?token={token}")
-        await close_code("ws:unknown-game", f"{ws_base}/ws/games/ZZZZZZ?token={token}")
+        await close_code("ws:two-tokens", f"{u}?{await host_q()}&team_token={cats['team_token']}")
+        await close_code("ws:bad-code", f"{ws_base}/ws/games/ab?{await host_q()}")
+        await close_code("ws:unknown-game", f"{ws_base}/ws/games/ZZZZZZ?{await host_q()}")
         await close_code("ws:bad-team-token", f"{u}?team_token=nope")
         await close_code("ws:old-screen-token", f"{u}?screen_token={screen_token}")
-        await close_code("ws:foreign-host", f"{u}?token={H2['Authorization'][7:]}")
-        await close_code("ws:evil-origin", f"{u}?token={token}", "https://evil.example")
-        await close_code("ws:good-origin", f"{u}?token={token}", ORIGIN)
-        await close_code("ws:lower-code", f"{ws_base}/ws/games/{code.lower()}?token={token}")
+        await close_code("ws:foreign-host", f"{u}?{await host_q(H2['Authorization'][7:])}")
+        await close_code("ws:evil-origin", f"{u}?{await host_q()}", "https://evil.example")
+        await close_code("ws:good-origin", f"{u}?{await host_q()}", ORIGIN)
+        await close_code("ws:lower-code", f"{ws_base}/ws/games/{code.lower()}?{await host_q()}")
 
         # ---------- WebSocket: a game ----------
         socks: dict[str, Any] = {}
@@ -491,7 +504,7 @@ async def run(base: str) -> list[tuple[str, Any]]:
             for name in ("host", "screen", "cats", "owls"):
                 rec.add(f"{label}>{name}", await drain(name, wait))
 
-        socks["host"] = await websockets.connect(f"{u}?token={token}")
+        socks["host"] = await websockets.connect(f"{u}?{await host_q()}")
         socks["screen"] = await websockets.connect(f"{u}?screen_token={new_screen['screen_token']}")
         socks["cats"] = await websockets.connect(f"{u}?team_token={cats['team_token']}")
         socks["owls"] = await websockets.connect(f"{u}?team_token={owls['team_token']}")
@@ -545,7 +558,7 @@ async def run(base: str) -> list[tuple[str, Any]]:
         await step("judge:bad", "host", m("host:judge", is_correct=True))
         await step("judge:unknown-group", "host", m("host:judge", is_correct=True, group_id="nope"))
         # Group ids come from a second host tab (its snapshot has the review groups).
-        socks["host2"] = await websockets.connect(f"{u}?token={token}")
+        socks["host2"] = await websockets.connect(f"{u}?{await host_q()}")
         host_snap = json.loads(await socks["host2"].recv())
         rec.add("host2:snapshot", host_snap)
         groups = host_snap["payload"]["host"]["groups"]
@@ -587,6 +600,15 @@ def diff(old: list[tuple[str, Any]], new: list[tuple[str, Any]]) -> int:
         problems += 1
     print(f"\n{len(old)} steps compared, {problems} differ")
     return problems
+
+
+def host_token(http: Any, response: Any) -> str:
+    """The host's access token: in the body (FastAPI) or as the qn_access cookie (Django
+    after S-08). Cookies are dropped, so the next requests carry only what we send."""
+    body = response.json()
+    token = body.get("access_token") or response.cookies.get("qn_access")
+    http.cookies.clear()
+    return str(token)
 
 
 def main() -> int:

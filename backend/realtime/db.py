@@ -37,6 +37,10 @@ def _persist(old: GameState, new: GameState, now: datetime) -> None:
         persistence.persist_changes(old, new, now)
 
 
+def _no_tickets(_ticket: str) -> None:
+    return None
+
+
 class GameDatabase:
     """What the hub needs from Postgres, as coroutines."""
 
@@ -46,5 +50,7 @@ class GameDatabase:
     async def persist(self, old: GameState, new: GameState, now: datetime) -> None:
         await run_db(_persist, old, new, now)
 
-    async def authenticate(self, code: str, query: dict[str, str]) -> ws_auth.WsIdentity:
-        return await run_db(ws_auth.authenticate, code, query)
+    async def authenticate(
+        self, code: str, query: dict[str, str], redeem: Any = None
+    ) -> ws_auth.WsIdentity:
+        return await run_db(ws_auth.authenticate, code, query, redeem or _no_tickets)

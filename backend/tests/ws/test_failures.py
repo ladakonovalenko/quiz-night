@@ -47,7 +47,7 @@ def test_a_save_that_fails_after_the_commit_loses_nothing(
         await real_save(state)
 
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(screen_url(s)) as screen,
         tc.websocket_connect(team_url(s, "Котики")) as cats,
         tc.websocket_connect(team_url(s, "Сови")) as owls,
@@ -80,7 +80,7 @@ def test_a_store_behind_postgres_is_replaced_instead_of_blocking_the_game(
     q1 = s.question_ids[0]
     store = tc.app.state.hub.store  # type: ignore[attr-defined]
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as cats,
         tc.websocket_connect(team_url(s, "Сови")) as owls,
     ):
@@ -117,7 +117,7 @@ def test_a_timer_that_fails_to_close_tries_again(
             raise ConnectionError("database hiccup")
         await real_handle(game_id, actor, command)
 
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")
@@ -144,7 +144,7 @@ def test_a_question_closes_even_if_the_instance_that_claimed_it_died(
     try:
         with (
             tc.websocket_connect(screen_url(s)) as screen,
-            tc.websocket_connect(host_url(s)) as host,
+            tc.websocket_connect(host_url(s, tc)) as host,
         ):
             snapshot(screen)
             snapshot(host)
@@ -190,7 +190,7 @@ def test_two_tabs_of_one_team_answering_at_once_keep_one_answer(
     s = setup_game(tc)
     q1 = s.question_ids[0]
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as phone,
         tc.websocket_connect(team_url(s, "Котики")) as tablet,
     ):
@@ -217,7 +217,7 @@ def test_two_tabs_of_one_team_answering_at_once_keep_one_answer(
 def test_closing_a_question_by_hand_stops_its_timer(tc: TestClient) -> None:
     s = setup_game(tc)
     timers = tc.app.state.hub._timers  # type: ignore[attr-defined]
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")

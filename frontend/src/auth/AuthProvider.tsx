@@ -1,56 +1,56 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
 
-import { me } from '../api/endpoints'
-import { ApiError } from '../api/http'
-import type { Host, TokenResponse } from '../api/types'
+import { logout, me } from '../api/endpoints'
+import { onSessionExpired } from '../api/http'
+import type { Host, SignedIn } from '../api/types'
 import { t } from '../i18n'
-import { hostToken } from '../lib/storage'
+import { forgetLegacyHostToken } from '../lib/storage'
 import { AuthContext, useAuth } from './context'
 
+/**
+ * Who is signed in. The browser keeps the session in httpOnly cookies (S-08): on load
+ * the app asks GET /auth/me; an expired access cookie is refreshed by the API client.
+ */
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => hostToken.get())
   const [host, setHost] = useState<Host | null>(null)
-  // Only a stored token needs checking; without one there is nothing to wait for.
-  const [checking, setChecking] = useState(() => hostToken.get() !== null)
+  const [checking, setChecking] = useState(true)
 
-  const signOut = useCallback(() => {
-    hostToken.clear()
-    setToken(null)
-    setHost(null)
-  }, [])
-
-  const signIn = useCallback((response: TokenResponse) => {
-    hostToken.set(response.access_token)
-    setToken(response.access_token)
-    setHost(response.host)
-  }, [])
-
-  // A token from a previous visit may have expired: check it once.
   useEffect(() => {
-    const stored = hostToken.get()
-    if (!stored) return
-    me(stored)
-      .then(setHost)
-      .catch((error: unknown) => {
-        if (error instanceof ApiError && error.status === 401) signOut()
-      })
-      .finally(() => setChecking(false))
-  }, [signOut])
+    forgetLegacyHostToken() // the token used to be in localStorage; now it is a cookie
+    let active = true
+    me()
+      .then((found) => active && setHost(found))
+      .catch(() => active && setHost(null)) // not signed in (401) or the API is down
+      .finally(() => active && setChecking(false))
+    // The refresh cookie expired or was revoked: show the login page.
+    const stop = onSessionExpired(() => setHost(null))
+    return () => {
+      active = false
+      stop()
+    }
+  }, [])
 
-  const value = useMemo(
-    () => ({ token, host, checking, signIn, signOut }),
-    [token, host, checking, signIn, signOut],
-  )
+  const signIn = useCallback((response: SignedIn) => setHost(response.host), [])
+
+  const signOut = useCallback(async () => {
+    try {
+      await logout() // revokes the refresh token and clears the cookies
+    } finally {
+      setHost(null)
+    }
+  }, [])
+
+  const value = useMemo(() => ({ host, checking, signIn, signOut }), [host, checking, signIn, signOut])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
-/** Sends visitors without a token to the login page, then back. */
+/** Sends visitors who are not signed in to the login page, then back. */
 export function RequireHost({ children }: { children: ReactNode }) {
-  const { token, checking } = useAuth()
+  const { host, checking } = useAuth()
   const location = useLocation()
 
   if (checking) return <p className="p-6 text-muted">{t.common.loading}</p>
-  if (!token) return <Navigate to="/host/login" replace state={{ from: location.pathname }} />
+  if (!host) return <Navigate to="/host/login" replace state={{ from: location.pathname }} />
   return children
 }

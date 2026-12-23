@@ -6,7 +6,7 @@ from tests.conftest import make_token, orm
 from tests.factories import DEFAULT_PASSWORD, error_code, register_host
 
 
-async def test_register_returns_token_and_host(client: AsyncClient) -> None:
+async def test_register_returns_the_host_and_sets_cookies(client: AsyncClient) -> None:
     response = await client.post(
         "/auth/register",
         json={"email": "Lada@Example.com", "password": DEFAULT_PASSWORD, "display_name": " Лада "},
@@ -14,8 +14,8 @@ async def test_register_returns_token_and_host(client: AsyncClient) -> None:
 
     assert response.status_code == 201
     body = response.json()
-    assert body["token_type"] == "bearer"
-    assert body["access_token"]
+    assert set(body) == {"host"}  # the tokens are httpOnly cookies now (S-08)
+    assert response.cookies.get("qn_access")
     assert body["host"]["email"] == "lada@example.com"  # stored lower-cased
     assert body["host"]["display_name"] == "Лада"
 
@@ -146,3 +146,70 @@ async def test_another_scheme_or_no_token_counts_as_missing(
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "not_authenticated"
     assert response.headers["www-authenticate"] == "Bearer"
+
+
+# ---------- S-10: Django's password validators, with codes the client can translate ----------
+
+
+@pytest.mark.parametrize(
+    ("password", "code"),
+    [
+        ("password", "password_too_common"),  # 8 characters, but on every leaked list
+        ("qwerty123", "password_too_common"),
+        ("38274619", "password_entirely_numeric"),
+        ("short", "password_too_short"),
+    ],
+)
+async def test_register_refuses_weak_passwords_with_a_code(
+    client: AsyncClient, password: str, code: str
+) -> None:
+    response = await client.post(
+        "/auth/register",
+        json={"email": "weak@example.com", "password": password, "display_name": "X"},
+    )
+
+    assert response.status_code == 422
+    body = response.json()["error"]
+    assert body["code"] == "validation_error"
+    assert {"field": "password", "code": code} in [
+        {"field": f["field"], "code": f.get("code")} for f in body["fields"]
+    ]
+
+
+async def test_register_refuses_a_password_like_the_email(client: AsyncClient) -> None:
+    response = await client.post(
+        "/auth/register",
+        json={
+            "email": "ladakonovalenko@example.com",
+            "password": "ladakonovalenko",
+            "display_name": "X",
+        },
+    )
+
+    assert response.status_code == 422
+    codes = [f.get("code") for f in response.json()["error"]["fields"]]
+    assert "password_too_similar" in codes
+
+
+async def test_password_errors_are_english_in_the_api(client: AsyncClient) -> None:
+    """The API speaks English (D-56); the app translates by code (UA/EN)."""
+    response = await client.post(
+        "/auth/register",
+        json={"email": "weak@example.com", "password": "password", "display_name": "X"},
+        headers={"Accept-Language": "uk"},
+    )
+
+    messages = [f["message"] for f in response.json()["error"]["fields"]]
+    assert any("too common" in m for m in messages), messages
+
+
+async def test_a_strong_password_still_registers(client: AsyncClient) -> None:
+    response = await client.post(
+        "/auth/register",
+        json={
+            "email": "strong@example.com",
+            "password": "lviv-quiz-night-2027",
+            "display_name": "X",
+        },
+    )
+    assert response.status_code == 201

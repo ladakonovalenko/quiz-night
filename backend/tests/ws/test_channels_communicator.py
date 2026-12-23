@@ -27,8 +27,11 @@ async def make_game(app: QuizApp) -> tuple[dict[str, Any], str, dict[str, str]]:
         headers = await register_host(client, "channels@example.com")
         game = await create_game(client, headers)
         teams = {name: (await join(client, game["code"], name)).json() for name in ("A", "B")}
-    token = headers["Authorization"].split()[1]
-    return game, token, {name: team["team_token"] for name, team in teams.items()}
+        # A one-time ticket for the host's socket (S-08).
+        ticket = await client.post(
+            "/auth/ws-ticket", json={"game_code": game["code"]}, headers=headers
+        )
+    return game, ticket.json()["ticket"], {name: team["team_token"] for name, team in teams.items()}
 
 
 async def open_socket(app: QuizApp, code: str, query: str) -> WebsocketCommunicator:
@@ -48,7 +51,7 @@ async def next_of(ws: WebsocketCommunicator, type_: str, limit: int = 10) -> dic
 
 async def test_roles_get_their_own_snapshot_and_events(app: QuizApp) -> None:
     game, host_token, teams = await make_game(app)
-    host = await open_socket(app, game["code"], f"token={host_token}")
+    host = await open_socket(app, game["code"], f"ticket={host_token}")
     team_a = await open_socket(app, game["code"], f"team_token={teams['A']}")
     team_b = await open_socket(app, game["code"], f"team_token={teams['B']}")
 
@@ -78,7 +81,7 @@ async def test_roles_get_their_own_snapshot_and_events(app: QuizApp) -> None:
 
 async def test_reconnect_with_the_same_token_restores_the_answer(app: QuizApp) -> None:
     game, host_token, teams = await make_game(app)
-    host = await open_socket(app, game["code"], f"token={host_token}")
+    host = await open_socket(app, game["code"], f"ticket={host_token}")
     await next_of(host, "snapshot")
     await host.send_json_to({"type": "host:start_game", "payload": {}})
     question_id = (await next_of(host, "question_started"))["question"]["id"]

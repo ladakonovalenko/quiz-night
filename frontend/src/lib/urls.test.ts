@@ -4,10 +4,12 @@ import {
   cleanGameCode,
   gameSocketUrl,
   joinLink,
+  apiBase,
   normalizeBaseUrl,
   readScreenToken,
   screenLink,
   toWebSocketUrl,
+  webSocketBase,
 } from './urls'
 
 describe('normalizeBaseUrl', () => {
@@ -65,5 +67,34 @@ describe('game links', () => {
 
   it('cleans a typed code', () => {
     expect(cleanGameCode(' k7m p4q ')).toBe('K7MP4Q')
+  })
+})
+
+describe('webSocketBase (S-08: the API lives on the same site as the app)', () => {
+  it('a relative API path means: the socket is on the same host as the page', () => {
+    expect(webSocketBase('/api', 'https://quiz.example.com')).toBe('wss://quiz.example.com')
+    expect(webSocketBase('/api', 'http://localhost:5173')).toBe('ws://localhost:5173')
+  })
+
+  it('an absolute API address keeps its host (and drops an /api prefix)', () => {
+    expect(webSocketBase('https://api.example.com', 'https://x')).toBe('wss://api.example.com')
+    expect(webSocketBase('http://192.168.1.20:8000/api', 'http://x')).toBe('ws://192.168.1.20:8000')
+  })
+})
+
+describe('gameSocketUrl with a ticket', () => {
+  it('puts the one-time ticket in the query', () => {
+    expect(gameSocketUrl('wss://h', 'K7MP4Q', { ticket: 'abc' })).toBe('wss://h/ws/games/K7MP4Q?ticket=abc')
+  })
+})
+
+describe('apiBase: the browser always calls the API under /api (S-08)', () => {
+  it('keeps a relative /api', () => {
+    expect(apiBase('/api')).toBe('/api')
+  })
+
+  it('adds /api to an absolute address, so the refresh cookie (Path=/api/auth/) is sent', () => {
+    expect(apiBase('http://192.168.1.20:8000')).toBe('http://192.168.1.20:8000/api')
+    expect(apiBase('http://192.168.1.20:8000/api')).toBe('http://192.168.1.20:8000/api')
   })
 })

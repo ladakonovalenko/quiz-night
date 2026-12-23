@@ -129,7 +129,10 @@ class GameConsumer(AsyncWebsocketConsumer):
         code = self.scope["url_route"]["kwargs"]["code"]
         query = dict(parse_qsl(self.scope.get("query_string", b"").decode("latin-1")))
         try:
-            identity = await self.hub.database.authenticate(code, query)  # type: ignore[attr-defined]
+            tickets = self.runtime.services["ws_tickets"]
+            identity = await self.hub.database.authenticate(  # type: ignore[attr-defined]
+                code, query, tickets.redeem
+            )
         except WsAuthError as error:
             await self.close(code=error.close_code, reason=error.reason)
             return

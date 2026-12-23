@@ -39,7 +39,7 @@ def test_a_team_missing_from_the_live_state_is_picked_up_on_connect(
 ) -> None:
     s = setup_game(tc, teams=("Котики",))
     hub = tc.app.state.hub  # type: ignore[attr-defined]
-    with tc.websocket_connect(f"/ws/games/{s.code}?token={s.host_token}") as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)  # the live state now exists (memory or Redis)
 
         async def lost(*_args: object) -> None:
@@ -74,7 +74,7 @@ def _store_fails(tc: TestClient, monkeypatch, error: Exception) -> None:
 
 def _command_reply(tc: TestClient, monkeypatch, error: Exception) -> dict:
     s = setup_game(tc, teams=("Котики",))
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         _store_fails(tc, monkeypatch, error)
         send(host, "host:start_game")

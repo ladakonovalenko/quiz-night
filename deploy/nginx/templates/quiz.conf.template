@@ -1,6 +1,8 @@
 # Quiz Night in production. Rendered by the nginx image from environment variables:
-#   APP_DOMAIN  the frontend (host, teams, room screen), e.g. quiz.example.com
-#   API_DOMAIN  the backend (REST + WebSockets),          e.g. api.quiz.example.com
+#   APP_DOMAIN  the app (host, teams, room screen), e.g. quiz.example.com. The app calls
+#               the API on its own site: /api/... and /ws/... are proxied below, so the
+#               host's httpOnly cookies are first-party and the CSRF cookie readable (S-08).
+#   API_DOMAIN  the API on its own name (admin, docs, scripts), e.g. api.quiz.example.com
 # One Let's Encrypt certificate (name "quiz-night") covers both, see deploy/init_letsencrypt.sh.
 
 # Access log WITHOUT the query string: WebSocket tokens (the host's JWT too) travel in it,
@@ -62,11 +64,34 @@ server {
     # Security headers (the same as frontend/vercel.json). connect-src allows the API
     # over HTTPS and WebSockets over WSS.
     add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://${API_DOMAIN} wss://${API_DOMAIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' wss://${APP_DOMAIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
     add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    # The API and the game sockets on the app's own site (the backend strips /api).
+    location /api/ {
+        proxy_pass http://quiz_api;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+    }
+    location /ws/ {
+        proxy_pass http://quiz_api;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_read_timeout 900s;  # a question lasts up to 10 minutes; pings every 15 s
+        proxy_send_timeout 900s;
+    }
 
     # Built files have a hash in their name: cache them for a year.
     location /assets/ {
@@ -80,7 +105,7 @@ server {
     location / {
         add_header Cache-Control "no-cache";
         add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://${API_DOMAIN} wss://${API_DOMAIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' wss://${APP_DOMAIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
         add_header X-Content-Type-Options "nosniff" always;
         add_header X-Frame-Options "DENY" always;
         add_header Referrer-Policy "strict-origin-when-cross-origin" always;

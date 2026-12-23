@@ -4,19 +4,17 @@ import { Link, useNavigate, useParams } from 'react-router'
 import * as api from '../../api/endpoints'
 import { ApiError } from '../../api/http'
 import type { Question, QuestionInput, QuizDetail, Round } from '../../api/types'
-import { useHostToken } from '../../auth/context'
 import { Button, Card, ErrorText, Field, TextArea } from '../../components/ui'
 import { errorText, t } from '../../i18n'
 import { moveId, parseVariants } from '../../lib/editor'
 
 export function QuizEditorPage() {
-  const token = useHostToken()
   const quizId = Number(useParams().quizId)
   const navigate = useNavigate()
   const [quiz, setQuiz] = useState<QuizDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  const reload = useCallback(() => api.getQuiz(token, quizId).then(setQuiz), [token, quizId])
+  const reload = useCallback(() => api.getQuiz(quizId).then(setQuiz), [quizId])
 
   useEffect(() => {
     reload().catch((err: unknown) => setError(describe(err)))
@@ -48,11 +46,11 @@ export function QuizEditorPage() {
 
       <QuizSettings
         quiz={quiz}
-        onSave={(body) => run(() => api.updateQuiz(token, quiz.id, body))}
+        onSave={(body) => run(() => api.updateQuiz(quiz.id, body))}
         onDelete={() =>
           window.confirm(t.common.confirmDelete) &&
           void api
-            .deleteQuiz(token, quiz.id)
+            .deleteQuiz(quiz.id)
             .then(() => navigate('/host'))
             .catch((err: unknown) => setError(describe(err)))
         }
@@ -66,12 +64,12 @@ export function QuizEditorPage() {
           defaultTime={quiz.default_answer_time_sec}
           canMoveUp={index > 0}
           canMoveDown={index < quiz.rounds.length - 1}
-          onMove={(direction) => run(() => api.reorderRounds(token, quiz.id, moveId(roundIds, index, direction)))}
+          onMove={(direction) => run(() => api.reorderRounds(quiz.id, moveId(roundIds, index, direction)))}
           run={run}
         />
       ))}
 
-      <NewRoundForm onAdd={(title) => run(() => api.createRound(token, quiz.id, title))} />
+      <NewRoundForm onAdd={(title) => run(() => api.createRound(quiz.id, title))} />
     </div>
   )
 }
@@ -84,7 +82,7 @@ function QuizSettings({
   onDelete,
 }: {
   quiz: QuizDetail
-  onSave: (body: Parameters<typeof api.updateQuiz>[2]) => Promise<void>
+  onSave: (body: Parameters<typeof api.updateQuiz>[1]) => Promise<void>
   onDelete: () => void
 }) {
   const [title, setTitle] = useState(quiz.title)
@@ -171,7 +169,6 @@ function RoundBlock({
   onMove: (direction: -1 | 1) => Promise<void>
   run: (action: () => Promise<unknown>) => Promise<void>
 }) {
-  const token = useHostToken()
   const [title, setTitle] = useState(round.title)
   const [adding, setAdding] = useState(false)
   const questionIds = round.questions.map((q) => q.id)
@@ -186,7 +183,7 @@ function RoundBlock({
           value={title}
           maxLength={120}
           onChange={(e) => setTitle(e.target.value)}
-          onBlur={() => title !== round.title && title.trim() && void run(() => api.updateRound(token, round.id, title))}
+          onBlur={() => title !== round.title && title.trim() && void run(() => api.updateRound(round.id, title))}
         />
         <Button variant="ghost" disabled={!canMoveUp} onClick={() => void onMove(-1)} aria-label={t.common.up}>
           ↑
@@ -196,7 +193,7 @@ function RoundBlock({
         </Button>
         <Button
           variant="danger"
-          onClick={() => window.confirm(t.common.confirmDelete) && void run(() => api.deleteRound(token, round.id))}
+          onClick={() => window.confirm(t.common.confirmDelete) && void run(() => api.deleteRound(round.id))}
         >
           {t.common.delete}
         </Button>
@@ -212,10 +209,10 @@ function RoundBlock({
             canMoveUp={index > 0}
             canMoveDown={index < round.questions.length - 1}
             onMove={(direction) =>
-              run(() => api.reorderQuestions(token, round.id, moveId(questionIds, index, direction)))
+              run(() => api.reorderQuestions(round.id, moveId(questionIds, index, direction)))
             }
-            onSave={(body) => run(() => api.updateQuestion(token, question.id, body))}
-            onDelete={() => run(() => api.deleteQuestion(token, question.id))}
+            onSave={(body) => run(() => api.updateQuestion(question.id, body))}
+            onDelete={() => run(() => api.deleteQuestion(question.id))}
           />
         ))}
       </ol>
@@ -223,7 +220,7 @@ function RoundBlock({
       {adding ? (
         <QuestionForm
           onCancel={() => setAdding(false)}
-          onSubmit={(body) => run(() => api.createQuestion(token, round.id, body)).then(() => setAdding(false))}
+          onSubmit={(body) => run(() => api.createQuestion(round.id, body)).then(() => setAdding(false))}
         />
       ) : (
         <Button variant="secondary" onClick={() => setAdding(true)}>
