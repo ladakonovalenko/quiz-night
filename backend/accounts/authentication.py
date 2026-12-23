@@ -31,8 +31,11 @@ class HostJWTAuthentication(JWTAuthentication):
         header = self.get_header(request)
         if header is None:
             return None
-        raw = self.get_raw_token(header)
-        if raw is None:  # "Bearer" without a token, or another scheme
-            raise unauthorized("invalid_token", "Token is invalid or expired")
+        parts = header.split()
+        if len(parts) != 2 or parts[0].lower() != b"bearer":
+            # "Bearer" without a token, or another scheme: as if the header were missing,
+            # like the FastAPI version (DRF then answers not_authenticated, audit P-04).
+            return None
+        raw = parts[1]
         token = self.get_validated_token(raw)
         return self.get_user(token), token

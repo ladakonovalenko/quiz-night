@@ -1,3 +1,4 @@
+import pytest
 from httpx import AsyncClient
 
 from accounts.models import Host
@@ -133,3 +134,15 @@ async def test_me_with_token_of_deleted_host(client: AsyncClient) -> None:
     response = await client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 401
+
+
+@pytest.mark.parametrize("header", ["Basic abc", "Bearer", "Token abc"])
+async def test_another_scheme_or_no_token_counts_as_missing(
+    client: AsyncClient, header: str
+) -> None:
+    """Like the FastAPI version (contract check, audit P-04): only "Bearer <token>" is
+    a token at all; anything else is a missing header, not an invalid token."""
+    response = await client.get("/auth/me", headers={"Authorization": header})
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "not_authenticated"
+    assert response.headers["www-authenticate"] == "Bearer"
