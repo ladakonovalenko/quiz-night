@@ -1,5 +1,6 @@
 """Games: host endpoints (token required) and public endpoints (room code only)."""
 
+import logging
 from typing import Any
 
 from asgiref.sync import async_to_sync
@@ -32,6 +33,9 @@ from games.tasks import build_game_report
 from quizzes.views import PAGINATION
 
 # ---------- host ----------
+
+
+logger = logging.getLogger(__name__)
 
 
 class GameListView(HostView):
@@ -117,7 +121,17 @@ class JoinView(APIView):
             # a connection of its own, and ten joins at once, each holding one while waiting,
             # would take the whole pool and wait for each other (found by Locust, D-49).
             db_connection.close()
-            async_to_sync(hub.notify_team_joined)(game.id, team.id, team.name)
+            try:
+                async_to_sync(hub.notify_team_joined)(game.id, team.id, team.name)
+            except Exception:
+                # The team is committed; the phone must get its token. The live game
+                # picks the team up from Postgres when it connects (audit R-01).
+                logger.warning(
+                    "Team %s joined game %s, but the live game could not be told",
+                    team.id,
+                    game.id,
+                    exc_info=True,
+                )
         body = {
             "team_id": team.id,
             "game_id": game.id,
