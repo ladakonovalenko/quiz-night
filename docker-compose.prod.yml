@@ -103,8 +103,6 @@ services:
     build:
       context: .
       dockerfile: deploy/nginx/Dockerfile
-      args:
-        API_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
     image: quiz-night-nginx:${IMAGE_TAG:-latest}
     restart: unless-stopped
     ports:

@@ -1,0 +1,19 @@
+# Build context of the root Dockerfile (Render image): no secrets, caches or local data.
+.git
+.env
+.env.*
+!.env.example
+**/__pycache__
+**/*.pyc
+**/*.rdb
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+**/.coverage
+**/htmlcov
+**/node_modules
+frontend/dist
+frontend/test-results
+frontend/playwright-report
+loadtest
+docs

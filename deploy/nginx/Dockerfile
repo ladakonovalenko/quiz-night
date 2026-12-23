@@ -1,6 +1,6 @@
 # nginx for production: serves the built frontend and proxies the API (with WebSockets).
 #
-#   docker build -f deploy/nginx/Dockerfile --build-arg API_URL=https://api.example.com .
+#   docker build -f deploy/nginx/Dockerfile .
 #
 # Build context = the repository root (it needs frontend/ and deploy/nginx/).
 
@@ -10,9 +10,9 @@ WORKDIR /src
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
-# The browser calls the API here (baked into the JavaScript at build time).
-ARG API_URL
-RUN test -n "$API_URL" || (echo "Set --build-arg API_URL=https://api.your-domain" && exit 1)
+# The app calls the API on its own site (/api, proxied by this nginx; S-08). An absolute
+# address can still be baked in with --build-arg API_URL=..., but cookies need one site.
+ARG API_URL=/api
 ENV VITE_API_URL=$API_URL
 RUN npm run build
 
