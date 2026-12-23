@@ -48,7 +48,6 @@ jobs:
       JWT_SECRET: ci-only-secret-not-used-anywhere-else
       DJANGO_SECRET_KEY: ci-only-django-key-not-used-anywhere-else
       FRONTEND_ORIGIN: http://localhost:5173
-      VITE_API_URL: http://localhost:8000
       E2E_API: http://localhost:8000
       E2E_WEB: http://localhost:5173
 

@@ -6,7 +6,7 @@ import { t } from "../../i18n";
 
 /** Host zone: laptop-first layout. */
 export function HostLayout() {
-  const { host, token, signOut } = useAuth();
+  const { host, signOut } = useAuth();
   return (
     <div className="min-h-screen">
       <header className="border-b border-border bg-surface">
@@ -19,13 +19,13 @@ export function HostLayout() {
           </Link>
           <div className="flex items-center gap-4">
             <LanguageSwitch />
-            {token && (
+            {host && (
               <div className="flex items-center gap-4 text-sm">
                 <span className="text-muted">{host?.display_name}</span>
                 <button
                   type="button"
                   className="text-muted hover:text-text"
-                  onClick={signOut}
+                  onClick={() => void signOut()}
                 >
                   {t.auth.logout}
                 </button>

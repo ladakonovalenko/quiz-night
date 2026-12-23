@@ -6,7 +6,8 @@ import type { components } from './generated'
 type Schemas = components['schemas']
 
 export type Host = Schemas['Host']
-export type TokenResponse = Schemas['TokenResponse']
+/** Sign-in answer: the host; the tokens are httpOnly cookies (S-08). */
+export type SignedIn = Schemas['SignedIn']
 export type Question = Schemas['Question']
 export type Round = Schemas['Round']
 export type QuizSummary = Schemas['QuizSummary']

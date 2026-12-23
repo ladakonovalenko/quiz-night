@@ -4,8 +4,15 @@ import { addSample, bestOffset, sampleFromMessage, sampleFromPing, type OffsetSa
 
 export type ConnectionStatus = 'connecting' | 'open' | 'reconnecting' | 'closed'
 
+/**
+ * The socket address, or a function that makes one per connection: the host's ticket
+ * works once (S-08), so every (re)connect fetches a new one. A rejection with an HTTP
+ * `status` of 401/403/404 ends the connection; any other failure is retried.
+ */
+export type SocketUrl = string | (() => Promise<string>)
+
 export interface GameSocketOptions {
-  url: string
+  url: SocketUrl
   onMessage: (message: ServerMessage) => void
   onStatus: (status: ConnectionStatus) => void
   /** Socket closed for good (bad token, unknown game...). No more retries. */
@@ -116,9 +123,39 @@ export class GameSocket {
 
   private open(): void {
     this.options.onStatus(this.attempt === 0 ? 'connecting' : 'reconnecting')
-    const socket = this.options.createSocket
-      ? this.options.createSocket(this.options.url)
-      : new WebSocket(this.options.url)
+    const url = this.options.url
+    if (typeof url === 'string') {
+      this.openSocket(url)
+      return
+    }
+    url().then(
+      (resolved) => {
+        if (!this.stopped) this.openSocket(resolved)
+      },
+      (error: unknown) => this.urlFailed(error),
+    )
+  }
+
+  /** The ticket request failed: a refusal ends it, anything else is retried with backoff. */
+  private urlFailed(error: unknown): void {
+    if (this.stopped) return
+    const status = (error as { status?: unknown } | null)?.status
+    const refused: Record<number, number> = { 401: 4401, 403: 4403, 404: 4404 }
+    if (typeof status === 'number' && status in refused) {
+      const code = refused[status]!
+      this.stopped = true
+      this.options.onStatus('closed')
+      this.options.onFatal(code === 4401 ? 'unauthorized' : 'fatal', code, String(error))
+      return
+    }
+    const delay = backoffDelay(this.attempt)
+    this.attempt += 1
+    this.options.onStatus('reconnecting')
+    this.retryTimer = setTimeout(() => this.open(), delay)
+  }
+
+  private openSocket(url: string): void {
+    const socket = this.options.createSocket ? this.options.createSocket(url) : new WebSocket(url)
     this.socket = socket
 
     socket.onopen = () => {

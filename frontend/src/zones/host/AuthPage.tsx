@@ -8,7 +8,7 @@ import { Button, Card, ErrorText, Field } from '../../components/ui'
 import { errorText, t } from '../../i18n'
 
 export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
-  const { token, signIn } = useAuth()
+  const { host, signIn } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [email, setEmail] = useState('')
@@ -18,7 +18,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
   const [busy, setBusy] = useState(false)
 
   const from = (location.state as { from?: string } | null)?.from ?? '/host'
-  if (token) return <Navigate to={from} replace />
+  if (host) return <Navigate to={from} replace />
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -32,7 +32,7 @@ export function AuthPage({ mode }: { mode: 'login' | 'register' }) {
       signIn(response)
       navigate(from, { replace: true })
     } catch (err) {
-      setError(err instanceof ApiError ? errorText(err.code, err.message) : errorText('internal_error'))
+      setError(err instanceof ApiError ? errorText(err.detailCode, err.message) : errorText('internal_error'))
     } finally {
       setBusy(false)
     }

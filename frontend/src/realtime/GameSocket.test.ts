@@ -253,3 +253,64 @@ describe('GameSocket: a connection that dies silently', () => {
     expect(FakeSocket.instances).toHaveLength(1)
   })
 })
+
+describe('GameSocket with a URL that is fetched per connection (host tickets, S-08)', () => {
+  function makeTicketSocket(fetchUrl: () => Promise<string>) {
+    const fatal: { kind: string; code: number }[] = []
+    const statuses: ConnectionStatus[] = []
+    const socket = new GameSocket({
+      url: fetchUrl,
+      onMessage: () => undefined,
+      onStatus: (s) => statuses.push(s),
+      onFatal: (kind, code) => fatal.push({ kind, code }),
+      createSocket: (url) => new FakeSocket(url) as unknown as WebSocket,
+      network: null,
+    })
+    return { socket, fatal, statuses }
+  }
+
+  it('asks for a fresh URL (a new one-time ticket) on every connection', async () => {
+    let n = 0
+    const { socket } = makeTicketSocket(async () => `ws://test/ws/games/ABC?ticket=t${++n}`)
+
+    socket.connect()
+    await vi.runOnlyPendingTimersAsync()
+    expect(latest().url).toBe('ws://test/ws/games/ABC?ticket=t1')
+
+    latest().serverOpens()
+    latest().serverCloses(1006)
+    await vi.runOnlyPendingTimersAsync()
+    expect(latest().url).toBe('ws://test/ws/games/ABC?ticket=t2')
+    socket.close()
+  })
+
+  it('a failed ticket request (network) is retried like a dropped socket', async () => {
+    let calls = 0
+    const { socket, fatal } = makeTicketSocket(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('offline')
+      return 'ws://test/ws/games/ABC?ticket=ok'
+    })
+
+    socket.connect()
+    await vi.runOnlyPendingTimersAsync()
+    await vi.runOnlyPendingTimersAsync()
+
+    expect(fatal).toEqual([])
+    expect(latest().url).toBe('ws://test/ws/games/ABC?ticket=ok')
+    socket.close()
+  })
+
+  it('a refused ticket (signed out, not your game) is fatal, not retried', async () => {
+    const refused = Object.assign(new Error('nope'), { status: 404 })
+    const { socket, fatal } = makeTicketSocket(async () => {
+      throw refused
+    })
+
+    socket.connect()
+    await vi.runOnlyPendingTimersAsync()
+
+    expect(fatal).toEqual([{ kind: 'fatal', code: 4404 }])
+    expect(FakeSocket.instances).toHaveLength(0)
+  })
+})

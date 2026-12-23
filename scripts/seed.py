@@ -118,7 +118,11 @@ def get_token(api: httpx.Client, email: str, password: str, name: str) -> str:
     )
     if response.status_code == 409:  # account exists: log in instead
         response = api.post("/auth/login", json={"email": email, "password": password})
-    return expect(response, 200, 201).json()["access_token"]
+    # The token comes as an httpOnly cookie (S-08); a script reads it and sends it as a
+    # Bearer header, and drops the cookies so nothing else rides on them.
+    token = expect(response, 200, 201).cookies["qn_access"]
+    api.cookies.clear()
+    return str(token)
 
 
 def seed(api: httpx.Client, email: str, password: str, name: str) -> SeedResult:

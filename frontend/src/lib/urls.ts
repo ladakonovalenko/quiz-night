@@ -21,7 +21,28 @@ export function toWebSocketUrl(httpUrl: string): string {
   return url.toString().replace(/\/+$/, '')
 }
 
-export type SocketCredentials = { token: string } | { team_token: string } | { screen_token: string }
+/**
+ * The API base the browser uses: always under /api. On the app's own site that is plain
+ * "/api"; an absolute address (an API on another host, a phone on the LAN) gets /api added,
+ * so the refresh cookie (Path=/api/auth/) is sent with refresh and logout.
+ */
+export function apiBase(raw: string): string {
+  if (!/^https?:\/\//.test(raw) || raw.endsWith('/api')) return raw
+  return `${raw}/api`
+}
+
+/**
+ * Where game sockets go. The API is normally reached on the page's own site under /api
+ * (S-08: first-party cookies), and the socket then goes to the same host. An absolute
+ * API address (an API on another host, a phone on the LAN) keeps that host.
+ */
+export function webSocketBase(apiUrl: string, pageOrigin: string): string {
+  if (/^https?:\/\//.test(apiUrl)) return toWebSocketUrl(apiUrl.replace(/\/api$/, ''))
+  return toWebSocketUrl(pageOrigin)
+}
+
+/** The host's one-time ticket (POST /auth/ws-ticket); teams and screens keep their tokens. */
+export type SocketCredentials = { ticket: string } | { team_token: string } | { screen_token: string }
 
 /** ws://api/ws/games/K7MP4Q?team_token=... */
 export function gameSocketUrl(wsBase: string, code: string, credentials: SocketCredentials): string {

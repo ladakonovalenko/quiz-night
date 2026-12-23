@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Provider, useDispatch, useSelector } from 'react-redux'
 
-import { GameSocket } from '../realtime/GameSocket'
+import { GameSocket, type SocketUrl } from '../realtime/GameSocket'
 import type { ClientMessageType } from '../realtime/protocol'
 import { GameContext, type FatalClose } from './context'
 import {
@@ -16,9 +16,11 @@ import {
 
 /**
  * Opens the game socket for `url` and keeps the game view up to date in a Redux store.
- * Render it with key={url}: a new URL means a fresh provider with a fresh store.
+ * Render it with a key per game: a new game means a fresh provider with a fresh store.
+ * `url` may be a function (the host's one-time ticket is fetched per connection); keep
+ * it stable (useCallback), or the socket reconnects on every render.
  */
-export function GameProvider({ url, children }: { url: string; children: ReactNode }) {
+export function GameProvider({ url, children }: { url: SocketUrl; children: ReactNode }) {
   // One store per open game: leaving the game page drops its whole state.
   const [store] = useState(makeGameStore)
   return (
@@ -28,7 +30,7 @@ export function GameProvider({ url, children }: { url: string; children: ReactNo
   )
 }
 
-function GameConnection({ url, children }: { url: string; children: ReactNode }) {
+function GameConnection({ url, children }: { url: SocketUrl; children: ReactNode }) {
   const dispatch = useDispatch<GameDispatch>()
   const view = useSelector((state: GameState) => selectView(state))
   const [fatal, setFatal] = useState<FatalClose | null>(null)

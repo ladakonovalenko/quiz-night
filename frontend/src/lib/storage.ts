@@ -37,10 +37,9 @@ export const savedLang = {
 
 // ---------- host ----------
 
-export const hostToken = {
-  get: () => read<string>('host-token'),
-  set: (token: string) => write('host-token', token),
-  clear: () => remove('host-token'),
+/** The host token used to live here; it is an httpOnly cookie now (S-08). Removes the old copy. */
+export function forgetLegacyHostToken(): void {
+  remove('host-token')
 }
 
 /** Screen tokens are shown by the API only once, so the host's browser keeps them. */

@@ -4,14 +4,12 @@ import { Link, useNavigate } from 'react-router'
 import { createGame, createQuiz, listGames, listQuizzes } from '../../api/endpoints'
 import { ApiError } from '../../api/http'
 import type { Game, QuizSummary } from '../../api/types'
-import { useHostToken } from '../../auth/context'
 import { Badge, Button, Card, ErrorText, Field } from '../../components/ui'
 import { errorText, t } from '../../i18n'
 import { screenTokens } from '../../lib/storage'
 
 /** The host's dashboard: quizzes (edit, start a game) and recent games. */
 export function HostHomePage() {
-  const token = useHostToken()
   const navigate = useNavigate()
   const [quizzes, setQuizzes] = useState<QuizSummary[] | null>(null)
   const [games, setGames] = useState<Game[]>([])
@@ -19,18 +17,18 @@ export function HostHomePage() {
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    Promise.all([listQuizzes(token), listGames(token)])
+    Promise.all([listQuizzes(), listGames()])
       .then(([q, g]) => {
         setQuizzes(q)
         setGames(g)
       })
       .catch((err: unknown) => setError(describe(err)))
-  }, [token])
+  }, [])
 
   async function addQuiz(event: FormEvent) {
     event.preventDefault()
     try {
-      const quiz = await createQuiz(token, { title })
+      const quiz = await createQuiz({ title })
       navigate(`/host/quizzes/${quiz.id}`)
     } catch (err) {
       setError(describe(err))
@@ -40,7 +38,7 @@ export function HostHomePage() {
   async function startGame(quizId: number) {
     setError(null)
     try {
-      const game = await createGame(token, quizId, null)
+      const game = await createGame(quizId, null)
       // The API returns the screen token only now: keep it for the lobby.
       screenTokens.set(game.id, game.screen_token)
       navigate(`/host/games/${game.id}`)

@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 
-import { downloadReport, getGame, getQuiz, rotateScreenToken } from '../../api/endpoints'
+import { downloadReport, getGame, getQuiz, rotateScreenToken, wsTicket } from '../../api/endpoints'
 import { ApiError } from '../../api/http'
 import type { Game, Question } from '../../api/types'
-import { useAuth, useHostToken } from '../../auth/context'
+import { useAuth } from '../../auth/context'
 import { ConnectionBadge, FatalMessage, GameErrorToast, JoinQr, Leaderboard, Timer } from '../../components/game'
 import { Badge, Button, Card, CopyButton, ErrorText } from '../../components/ui'
 import { SCREEN_FORMATS, type ScreenFormat } from '../screen/format'
@@ -19,30 +19,35 @@ import { gameSocketUrl, joinLink, screenLink } from '../../lib/urls'
 
 /** Loads the game and the quiz (for correct answers), then opens the host socket. */
 export function HostGamePage() {
-  const token = useHostToken()
   const gameId = Number(useParams().gameId)
   const [game, setGame] = useState<Game | null>(null)
   const [questions, setQuestions] = useState<Map<number, Question>>(new Map())
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    getGame(token, gameId)
+    getGame(gameId)
       .then(async (g) => {
-        const quiz = await getQuiz(token, g.quiz_id)
+        const quiz = await getQuiz(g.quiz_id)
         setQuestions(new Map(quiz.rounds.flatMap((r) => r.questions).map((q) => [q.id, q])))
         setGame(g)
       })
       .catch((err: unknown) =>
         setError(err instanceof ApiError ? errorText(err.code, err.message) : errorText('internal_error')),
       )
-  }, [token, gameId])
+  }, [gameId])
+
+  // A one-time ticket per connection (S-08): the host's tokens never go into a URL.
+  const code = game?.code
+  const url = useCallback(async () => {
+    const { ticket } = await wsTicket(code ?? '')
+    return gameSocketUrl(WS_URL, code ?? '', { ticket })
+  }, [code])
 
   if (error) return <ErrorText>{error}</ErrorText>
   if (!game) return <p className="text-muted">{t.common.loading}</p>
 
-  const url = gameSocketUrl(WS_URL, game.code, { token })
   return (
-    <GameProvider key={url} url={url}>
+    <GameProvider key={game.code} url={url}>
       <HostGame game={game} questions={questions} />
     </GameProvider>
   )
@@ -102,7 +107,6 @@ function HostGame({ game, questions }: { game: Game; questions: Map<number, Ques
 
 /** Downloads the CSV results table (the server builds it when the game ends). */
 function ReportButton({ gameId, code }: { gameId: number; code: string }) {
-  const token = useHostToken()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -110,7 +114,7 @@ function ReportButton({ gameId, code }: { gameId: number; code: string }) {
     setBusy(true)
     setError(null)
     try {
-      const blob = await downloadReport(token, gameId)
+      const blob = await downloadReport(gameId)
       const href = URL.createObjectURL(blob)
       const link = document.createElement('a')
       link.href = href
@@ -137,7 +141,6 @@ function ReportButton({ gameId, code }: { gameId: number; code: string }) {
 // ---------- lobby ----------
 
 function Lobby({ game }: { game: Game }) {
-  const token = useHostToken()
   const { view } = useGame()
   const [screenToken, setScreenToken] = useState(() => screenTokens.get(game.id))
   const [format, setFormat] = useState<ScreenFormat>('projector')
@@ -145,7 +148,7 @@ function Lobby({ game }: { game: Game }) {
   const link = screenToken ? screenLink(origin, game.code, screenToken, format) : null
 
   async function newScreenLink() {
-    const { screen_token } = await rotateScreenToken(token, game.id)
+    const { screen_token } = await rotateScreenToken(game.id)
     screenTokens.set(game.id, screen_token)
     setScreenToken(screen_token)
   }
