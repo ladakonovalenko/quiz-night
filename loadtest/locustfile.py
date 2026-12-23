@@ -11,8 +11,12 @@ Scenario (real games: one per --teams-per-game teams):
        group, reveals the answer and moves on. After the last question the run stops.
 
 Measured (Locust "requests", type WS):
+    join -> lobby snapshot      REST join + socket -> the first snapshot; a team counts as
+                                ready only then (failure = the game had already started)
     submit -> accepted          the round trip of an answer (failure = rejected or no reply)
     question_started fan-out    host sends start/next -> a team receives the question
+    reconnect -> snapshot       (--storm-question N) all teams reconnect at once 1 s into
+                                question N: socket closed -> snapshot received again
     timer close lag             how late question_closed arrives after the question's time
                                 (counted from receiving question_started + remaining_ms;
                                 below 0 is shown as 0)
@@ -66,6 +70,13 @@ def _options(parser: Any) -> None:
     parser.add_argument("--answer-time", type=int, default=10, help="seconds per question")
     parser.add_argument("--before", type=float, default=2.0, help="answer this many s early")
     parser.add_argument("--teams-per-game", type=int, default=50, help="the server allows 50")
+    parser.add_argument(
+        "--storm-question",
+        type=int,
+        default=0,
+        help="reconnect storm: 1 s into this question every team drops its socket and "
+        "reconnects at the same moment (0 = off)",
+    )
 
 
 def _ws_url(code: str, query: str) -> str:
@@ -199,13 +210,41 @@ class Team(User):
             f"{RUN.host_url}/join/{self.game.code}", json={"name": name}, timeout=30
         )
         response.raise_for_status()
-        token = response.json()["team_token"]
-        self.ws = websocket.create_connection(
-            _ws_url(self.game.code, f"team_token={token}"), timeout=120, suppress_origin=True
-        )
+        self.token = response.json()["team_token"]
+        self.close_due: float | None = None  # set by question_started
+        self.joined_at = time.time()
+        self.ws = self._connect()
+        # Ready only with the snapshot: the server accepts the socket before it checks the
+        # token and loads the game, so the handshake alone is too early to start the game.
+        first = json.loads(self.ws.recv())
+        phase = first["payload"]["game"]["phase"] if first["type"] == "snapshot" else first["type"]
+        error = None if phase == "lobby" else f"got {phase} instead of the lobby"
+        waited_ms = (time.time() - self.joined_at) * 1000
+        _fire(self.environment, "join -> lobby snapshot", waited_ms, error)
         self.pending: dict[int, float] = {}  # question id -> local time the answer was sent
         with RUN.lock:
             self.game.connected += 1
+        self.reader = gevent.spawn(self._read)
+
+    def _connect(self) -> websocket.WebSocket:
+        return websocket.create_connection(
+            _ws_url(self.game.code, f"team_token={self.token}"), timeout=120, suppress_origin=True
+        )
+
+    def _storm(self) -> None:
+        """Drop the socket and reconnect, like every phone after the venue's Wi-Fi blips."""
+        env = self.environment
+        self.ws.close()  # the reader ends on its own
+        started = time.time()
+        try:
+            self.ws = self._connect()
+            first = json.loads(self.ws.recv())
+            if first["type"] != "snapshot":
+                raise RuntimeError(f"first message {first['type']}")
+        except Exception as error:  # noqa: BLE001 - every failure is a failed reconnect
+            _fire(env, "reconnect -> snapshot", (time.time() - started) * 1000, repr(error))
+            return
+        _fire(env, "reconnect -> snapshot", (time.time() - started) * 1000)
         self.reader = gevent.spawn(self._read)
 
     def on_stop(self) -> None:
@@ -239,6 +278,9 @@ class Team(User):
                     question["id"],
                     question["number"],
                 )
+                storm = env.parsed_options.storm_question if env.parsed_options else 0
+                if storm and question["number"] == storm:
+                    gevent.spawn_later(1.0, self._storm)
                 # Time the question should last, counted from when we received it: the
                 # network delay of both messages cancels out of the lag below.
                 self.close_due = received + payload["remaining_ms"] / 1000
@@ -251,7 +293,8 @@ class Team(User):
                     self.pending.pop(question_id)
                     _fire(env, "submit -> accepted", (received - sent) * 1000, payload["reason"])
             elif kind == "question_closed":
-                _fire(env, "timer close lag", max(0.0, received - self.close_due) * 1000)
+                if self.close_due is not None:  # we saw this question start
+                    _fire(env, "timer close lag", max(0.0, received - self.close_due) * 1000)
                 for question_id, sent in list(self.pending.items()):  # never answered
                     self.pending.pop(question_id)
                     _fire(env, "submit -> accepted", (received - sent) * 1000, "no reply")

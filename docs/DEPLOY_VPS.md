@@ -97,6 +97,7 @@ bash deploy/deploy.sh v1.0.0                         # або тег / комі�
 curl https://api.quiz.example.com/ready                            # {"status":"ready",...}
 docker compose -f docker-compose.prod.yml ps
 docker compose -f docker-compose.prod.yml logs -f --tail=100 web   # JSON-рядки з request_id і game_code
+docker compose -f docker-compose.prod.yml logs --tail=50 nginx     # шляхи без query string: токенів у лозі немає
 docker compose -f docker-compose.prod.yml exec web python manage.py createsuperuser   # вхід в /admin/
 ```
 

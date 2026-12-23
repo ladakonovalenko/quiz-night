@@ -69,10 +69,11 @@ flowchart LR
    | `APP_ENV` | `prod` | Сервер не стартує зі слабкими секретами |
    | `JWT_SECRET` | перший секрет (≥ 32 символи) | Підпис токенів ведучих. **Не міняй після запуску**: усі ведучі вийдуть із системи |
    | `DJANGO_SECRET_KEY` | другий секрет | Підпис сесій адмінки `/admin/` |
-   | `ALLOWED_HOSTS` | `<твій-сервіс>.onrender.com` | Django відповідає лише на свої адреси |
+   | `ALLOWED_HOSTS` | `<твій-сервіс>.onrender.com` | Django відповідає лише на свої адреси. **Обов'язково**: з `APP_ENV=prod` сервер без неї не стартує |
    | `DATABASE_URL` | Internal Database URL з кроку 1 | |
    | `REDIS_URL` | Internal Key Value URL з кроку 2 | |
    | `STATE_STORE` | `redis` | Гра переживає перезапуск сервера |
+   | `ADMIN_URL` | наприклад `editor-7f3k/` | Шлях адмінки (типово `admin/`). Вхід туди обмежений так само, як `/auth/login` |
    | `LOG_FORMAT` | `json` | Рядки логу з `request_id` і `game_code` (`docs/OBSERVABILITY.md`) |
    | `DB_POOL_SIZE` | `5` | Free Postgres дає мало з'єднань |
    | `RUN_MIGRATIONS` | `1` | Міграції при старті (для Free). На платному плані краще поставити `0` і задати **Pre-Deploy Command** `python manage.py migrate --noinput` |
@@ -146,6 +147,9 @@ python scripts/seed.py --api https://<твій-сервіс>.onrender.com --emai
 | «Гру перервано» (4410) | Гра почалась **до** оновлення з курсором гри (міграція `live game cursor`) і її живий стан втрачено | Почни нову гру; ігри, розпочаті після оновлення, відновлюються з Postgres |
 | Сервер не стартує: помилка про `JWT_SECRET` чи `DJANGO_SECRET_KEY` | `APP_ENV=prod` без сильного секрету | Додай обидва секрети (≥ 32 символи) |
 | `400 Bad Request` на кожен запит | `ALLOWED_HOSTS` не містить адреси сервісу | Впиши `<твій-сервіс>.onrender.com` |
+| Сервер не стартує: `set ALLOWED_HOSTS, DATABASE_URL, FRONTEND_ORIGIN … in production` | У проді ці змінні (і `REDIS_URL` у режимі Redis) обов'язкові, щоб не працювати з налаштуваннями розробки | Задай названі змінні |
+| Health check Render не проходить (400), хоча сайт відкривається | Перевірка Render може надсилати інший `Host`, ніж адреса сервісу (у цьому середовищі не перевірено) | Додай у `ALLOWED_HOSTS` той хост, що в логах відмови (`DisallowedHost`) |
+| Запит по `http://` повертає 301 | У проді Django перенаправляє на HTTPS (`SSL_REDIRECT=true`), `/health`, `/ready`, `/metrics` — ні | Так і має бути; Render передає `X-Forwarded-Proto: https` |
 | Звіт CSV завантажується, але очищення старих ігор не працює | На Free немає фонових воркерів Celery | Звіт будується в запиті й без воркера. Для очищення потрібен Background Worker (платно) або VPS |
 | IP у лімітах завжди однаковий (усі отримують 429 разом) | Не задано `TRUSTED_PROXY_HOPS` — сервер бачить лише IP проксі Render | `TRUSTED_PROXY_HOPS=1` на Render. Більше за кількість реальних проксі не став: тоді IP знову можна підробити |
 | Телефони не підключаються, у логах `WebSocket refused: Origin … is not in FRONTEND_ORIGIN` | `FRONTEND_ORIGIN` не збігається з адресою фронтенду (інший домен Vercel, http замість https) | Впиши точну адресу з браузера, кілька — через кому |

@@ -573,3 +573,41 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Chosen.** After every item of `docs/FEATURE_INVENTORY.md` was linked to the tests that prove it on Django (`backend/tests/test_inventory.py` fails if a linked test disappears), the FastAPI backend and its CI workflow were deleted; the code stays in the tag `fastapi-final`. `backend_dj` became `backend`, so paths look as before (`backend/Dockerfile`, Render's Root Directory `backend` keeps working). `docker-compose.yml` now starts Django + Celery by default. The old learning notes stay as history, with a pointer to the new guide. Older DECISIONS and PR notes keep the name `backend_dj`: they describe the past.
 
 **Parity — where it is partial.** Routes `/`, `/host/register`, `/host` and the quiz editor have no automated browser test (checked by hand in stage 6); the lion's poses are checked only visually; `scripts/load_test.py` is unchanged and now sits next to Locust; the GitHub workflows have not run on GitHub yet.
+
+## Audit after the migration (docs/AUDIT_REPORT.md)
+
+## D-55 · A contract check instead of trusting the inventory
+
+**Chosen.** `scripts/contract_check.py` runs one scenario of 256 steps (REST incl. errors and validation, ten WebSocket close codes, a full game with protocol errors, a late team, a second host tab) against two servers and diffs the normalized recordings. The old version runs from the `fastapi-final` tag in a git worktree. It found behaviour the hand-written inventory did not list (message language, auth schemes, doc URLs); each difference is now an inventory row with a status.
+
+**Alternatives.** Only reading code side by side (misses what a framework does on its own, like DRF's `Allow` header or Django translating messages); recording traffic from the old version and replaying it (needs stable ids and times; the normalizing diff is simpler).
+
+## D-56 · The API answers in English, the admin in Ukrainian
+
+**Chosen.** `LANGUAGE_CODE` stays `uk` for the Django admin (the hosts' quiz editor). A middleware switches every non-admin request to English, as the FastAPI version answered. The frontend shows its own UA/EN text by error code; the API message is for developers and logs.
+
+**Alternatives.** `LANGUAGE_CODE="en"` everywhere (the admin in English for Ukrainian hosts); `LocaleMiddleware` by `Accept-Language` (the API would answer in the browser's language: mixed again, and harder to grep logs).
+
+## D-57 · Production refuses incomplete settings; HTTPS in Django too
+
+**Chosen.** With `APP_ENV=prod` the app does not start unless `ALLOWED_HOSTS`, `DATABASE_URL`, `FRONTEND_ORIGIN` (and `REDIS_URL` in Redis mode) are set explicitly. Django sets HSTS and redirects HTTP to HTTPS (health checks and `/metrics` exempt), so a deployment without our nginx (Render) is covered; `manage.py check --deploy` passes in a test. The HSTS preload list stays the domain owner's decision (`HSTS_PRELOAD`).
+
+**Alternatives.** Relying on the proxy for HTTPS (true for our nginx, not guaranteed elsewhere); warnings instead of refusing (they scroll past in deploy logs).
+
+## D-58 · Admin sign-in shares the API sign-in limit; /metrics only for the private network
+
+**Chosen.** Posts to the admin login count in the same per-IP window as `/auth/login`, shared through Redis; the admin path is configurable (`ADMIN_URL`). Without `METRICS_TOKEN`, `/metrics` answers only requests that reach the instance directly from loopback or a private range (RFC 1918, IPv6 ULA) — never through a proxy (`X-Forwarded-For`) or from a public address.
+
+**Alternatives.** django-axes (locks accounts: an attacker could lock a host out before a quiz night); 2FA for the admin (the right next step for a bigger team, heavy for this one); always requiring a token for metrics (one more secret even for local Prometheus).
+
+## D-59 · Surviving a store outage: join anyway, heal on connect
+
+**Chosen.** If the hub cannot be told about a new team (Redis down), the join still answers 201 with the token and logs a warning. When a team connects and is missing from the live state, the hub drops that state and rebuilds it from Postgres, which has every team and answer.
+
+**Alternatives.** Rolling back the team when the hub cannot be told (the phone would retry into the same outage, and Postgres was fine); writing the join through the hub (the join would depend on Redis even for a game nobody has opened yet).
+
+## D-60 · CSV cells that look like formulas are neutralized
+
+**Chosen.** A text cell starting with `= + - @`, a tab or a carriage return gets a leading apostrophe (OWASP's recommendation for CSV injection). Answers like `-5` therefore show as `'-5` in a plain text editor; spreadsheets show them as text.
+
+**Alternatives.** Dropping such characters (changes what players wrote); exporting `.xlsx` (no formulas from strings, but one more dependency and no plain-text file).

@@ -232,12 +232,18 @@ running everything** (nginx, the instances, PostgreSQL, Redis and Locust), so th
 
 | Teams (games) | Instances | Answers accepted | Answer ack p95 | Question reaches everyone p95 |
 |---|---|---|---|---|
-| 30 (1) | 1 | 450 / 450 (3 runs) | 270–300 ms | 17–18 ms |
-| 30 (1) | 2 | 450 / 450 (3 runs) | 270–360 ms | 15–16 ms |
-| 150 (3) | 1 | 450 / 450 | 1.5 s | 0.94 s |
-| 150 (3) | 2 | 450 / 450 | **0.78 s** | 0.56 s |
-| 300 (6) | 1 | **656 / 900** (244 `time_is_up`) | 2.5 s | 2.6 s |
-| 300 (6) | 2 | **900 / 900** | 1.8 s | 2.0 s |
+| 30 (1) | 1 | 450 / 450 (3 runs) | 340–390 ms | 18–23 ms |
+| 30 (1) | 2 | 450 / 450 (3 runs) | 430–440 ms | 20–22 ms |
+| 150 (3) | 1 | **423 / 450** (27 `time_is_up`) | 2.2 s | 0.12 s |
+| 150 (3) | 2 | **450 / 450** | 1.2 s | 0.09 s |
+| 300 (6) | 1 | **592 / 900** (308 `time_is_up`) | 2.5 s | 0.09 s |
+| 300 (6) | 2 | **889 / 900** (11 `time_is_up`) | 2.1 s | 0.09 s |
+
+These are the audit's re-run. An earlier run the same day showed the same picture with 20–50 %
+faster acks; on one shared VM the absolute milliseconds are not stable, the 1-vs-2-instance
+difference is. **Reconnect storm** (every team drops and reconnects at once mid-question):
+150 / 150 and 300 / 300 teams got their snapshot back, p95 0.39 s (150 teams, 2 instances)
+to 1.7 s (300 teams, 1 instance), with no failed reconnects.
 
 One bar's game (30 teams) has plenty of headroom on one instance. Answers of one game are processed
 one at a time by design, so the state stays consistent. A second instance pays off once several
