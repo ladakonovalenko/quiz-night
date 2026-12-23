@@ -3,16 +3,20 @@
 from typing import Any
 
 from asgiref.sync import async_to_sync
+from django.http import HttpResponse
+from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from common.errors import conflict
 from common.runtime import runtime_of
 from common.throttling import JoinThrottle, LookupThrottle
 from common.views_base import HostView, validated
 from games import services
+from games.models import GameReport, GameStatus
 from games.serializers import (
     GameCreatedSerializer,
     GameCreateSerializer,
@@ -23,6 +27,7 @@ from games.serializers import (
     TeamJoinSerializer,
     TeamSerializer,
 )
+from games.tasks import build_game_report
 from quizzes.views import PAGINATION
 
 # ---------- host ----------
@@ -58,6 +63,27 @@ class TeamListView(HostView):
     @extend_schema(responses={200: TeamSerializer(many=True)})
     def get(self, request: Request, game_id: int) -> Response:
         return Response(TeamSerializer(services.list_teams(self.host, game_id), many=True).data)
+
+
+class GameReportView(HostView):
+    """GET /games/{id}/report.csv: the results table of a finished game.
+
+    Normally a Celery task has built it when the game ended; if not (no worker, broker
+    down), it is built right here, so the download always works.
+    """
+
+    @extend_schema(responses={(200, "text/csv"): OpenApiTypes.STR})
+    def get(self, request: Request, game_id: int) -> HttpResponse:
+        game = services.get_owned_game(self.host, game_id)
+        if game.status != GameStatus.FINISHED:
+            raise conflict("game_not_finished", "The report is ready when the game is finished")
+        report = GameReport.objects.filter(game=game, format=GameReport.Format.CSV).first()
+        if report is None:
+            build_game_report.apply(args=[game.id])  # synchronously, in this process
+            report = GameReport.objects.get(game=game, format=GameReport.Format.CSV)
+        response = HttpResponse(report.content, content_type="text/csv; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="quiz-night-{game.code}.csv"'
+        return response
 
 
 # ---------- public (teams) ----------
