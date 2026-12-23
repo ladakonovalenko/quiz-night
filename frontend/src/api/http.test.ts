@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { API_URL } from '../lib/config'
-import { ApiError, request } from './http'
+import { ApiError, request, requestFile } from './http'
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -93,5 +93,27 @@ describe('errors', () => {
     fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
     const error = await errorOf(request('GET', '/health'))
     expect([error.status, error.code]).toEqual([0, 'network_error'])
+  })
+})
+
+describe('requestFile', () => {
+  it('downloads with the token and returns the body as a Blob', async () => {
+    respond(200, 'place,team\n1,Cats\n')
+    const blob = await requestFile('/games/3/report.csv', 'tkn')
+    expect(await blob.text()).toBe('place,team\n1,Cats\n')
+    const { url, init } = fetchCall()
+    expect(url).toBe(`${API_URL}/games/3/report.csv`)
+    expect(init?.headers).toEqual({ Authorization: 'Bearer tkn' })
+  })
+
+  it('turns an error response into ApiError', async () => {
+    respond(409, { error: { code: 'game_not_finished', message: 'Not yet' } })
+    const error = await errorOf(requestFile('/games/3/report.csv', 'tkn'))
+    expect([error.status, error.code]).toEqual([409, 'game_not_finished'])
+  })
+
+  it('reports a network failure', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('offline'))
+    expect((await errorOf(requestFile('/x', 't'))).code).toBe('network_error')
   })
 })

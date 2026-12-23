@@ -355,3 +355,34 @@ def test_game_lookup_by_code_can_use_an_index() -> None:
         cursor.execute("EXPLAIN SELECT id FROM games WHERE code = 'ABC234'")
         plan = [row[0] for row in cursor.fetchall()]
     assert any("ix_games_code" in line for line in plan), plan
+
+
+# ---------- report (Celery stage) ----------
+
+
+async def test_report_needs_a_finished_game_and_its_owner(
+    client: AsyncClient, host_headers: dict, other_host_headers: dict
+) -> None:
+    game = await create_game(client, host_headers)
+    url = f"/games/{game['id']}/report.csv"
+
+    early = await client.get(url, headers=host_headers)
+    stranger = await client.get(url, headers=other_host_headers)
+
+    assert early.status_code == 409 and error_code(early) == "game_not_finished"
+    assert stranger.status_code == 404
+
+
+async def test_report_is_built_on_demand_when_the_task_did_not_run(
+    client: AsyncClient, host_headers: dict
+) -> None:
+    game = await create_game(client, host_headers)
+    await join(client, game["code"], "Котики")
+    await orm(lambda: Game.objects.filter(id=game["id"]).update(status=GameStatus.FINISHED))
+
+    response = await client.get(f"/games/{game['id']}/report.csv", headers=host_headers)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert f"quiz-night-{game['code']}.csv" in response.headers["content-disposition"]
+    assert "Котики" in response.text

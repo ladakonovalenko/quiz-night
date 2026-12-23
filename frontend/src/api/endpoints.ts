@@ -1,4 +1,4 @@
-import { request } from './http'
+import { request, requestFile } from './http'
 import type {
   Game,
   GameCreated,
@@ -77,6 +77,10 @@ export const listGames = (token: string) => request<Game[]>('GET', '/games', { t
 
 export const getGame = (token: string, id: number) =>
   request<Game>('GET', `/games/${id}`, { token })
+
+/** The results table (CSV) of a finished game; built by a background task. */
+export const downloadReport = (token: string, gameId: number) =>
+  requestFile(`/games/${gameId}/report.csv`, token)
 
 export const rotateScreenToken = (token: string, gameId: number) =>
   request<{ screen_token: string }>('POST', `/games/${gameId}/screen-token`, { token })

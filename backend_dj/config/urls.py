@@ -7,6 +7,7 @@ from common.views import HealthView
 from games.views import (
     GameDetailView,
     GameListView,
+    GameReportView,
     JoinView,
     ScreenTokenView,
     TeamListView,
@@ -47,6 +48,7 @@ urlpatterns = [
     path("games/<str:game_id>", GameDetailView.as_view(), name="game"),
     path("games/<str:game_id>/screen-token", ScreenTokenView.as_view(), name="screen-token"),
     path("games/<str:game_id>/teams", TeamListView.as_view(), name="teams"),
+    path("games/<str:game_id>/report.csv", GameReportView.as_view(), name="report"),
     path("join/<str:code>", JoinView.as_view(), name="join"),
     # admin and API docs
     path("admin/", admin.site.urls),

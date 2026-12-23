@@ -4,7 +4,7 @@ from starlette.testclient import TestClient
 
 from common.app_settings import AppSettings as Settings
 from games.engine.clock import FakeClock
-from games.models import Answer, Game
+from games.models import Answer, Game, GameReport
 from tests.ws.helpers import (
     host_url,
     receive_until,
@@ -126,3 +126,9 @@ def test_full_game_with_two_teams(tc: TestClient, settings: Settings, clock: Fak
     # And the REST API sees the finished game too.
     headers = {"Authorization": f"Bearer {s.host_token}"}
     assert tc.get(f"/games/{s.game_id}", headers=headers).json()["status"] == "finished"
+
+    # The end of the game queued the Celery report (eager in tests), so it is ready.
+    report = tc.get(f"/games/{s.game_id}/report.csv", headers=headers)
+    assert report.status_code == 200
+    assert "Котики" in report.text
+    assert GameReport.objects.filter(game_id=s.game_id).exists()

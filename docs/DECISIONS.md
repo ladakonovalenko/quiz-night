@@ -467,3 +467,27 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Why.** The brief asks for Redux Toolkit. The state was already a pure reducer, so the move was small and safe; one store per game keeps "leaving the page = forgetting the game" exactly as before. The TypeScript side was already `strict` with `noUncheckedIndexedAccess` and no `any`.
 
 **Checked.** All 186 vitest tests plus new store tests; the full UI game of `/tmp/e2e/run.py` (host + projector + phone in Chromium, five bot teams, offline queue, two questions, podium) against the Django backend in Redis mode: finished without errors, server log clean.
+
+## D-42 · Celery with Redis as the broker; tasks keep their results in Postgres
+
+**Chosen.** `config/celery.py`, settings `CELERY_*` from Django settings. Broker = the same Redis as the game state (`CELERY_BROKER_URL` empty → `REDIS_URL`). No result backend: a task writes what it produced (a `GameReport` row) and returns only a short status. `acks_late` + prefetch 1, a soft time limit of 90 s and a hard one of 120 s, own queue `quiz`. Database errors (`OperationalError`) are retried with exponential backoff (2, 4, 8 … ≤ 60 s, jitter, at most 5 retries). Tests run tasks eagerly (`CELERY_TASK_ALWAYS_EAGER`).
+
+**Alternatives.** RabbitMQ (one more server for two small tasks); Django-Q / Dramatiq / RQ (the brief asks for Celery); a result backend in Redis (nobody waits for results).
+
+**Why.** Redis is already there. `acks_late` means a task whose worker dies is delivered again — safe because both tasks are idempotent (D-43).
+
+## D-43 · Report after the game: CSV, built by a task, downloadable by the host
+
+**Chosen.** When the game reaches `finished`, the persistence code queues `build_game_report` **after the transaction commits** (`transaction.on_commit`), so the worker never reads a half-written game. A broker outage is logged and does not affect the game. The task does `update_or_create` on `game_reports` (unique `game + format`), so running it twice changes nothing. `GET /games/{id}/report.csv` (owner only; `409 game_not_finished` before the end) returns the stored report or, if no worker has built it, builds it right in the request — the download works without Celery too. The CSV: place, team, score, the answer and points for every question, then the questions with correct answers; UTF-8 with a BOM so Excel shows Cyrillic. The host page shows a "Download results (CSV)" button after the final.
+
+**Alternatives.** PDF as well. Not done: WeasyPrint (used for the learning PDF) needs Pango/Cairo system packages in the server image, and a results table is more useful as CSV (opens in Excel and Google Sheets, can be sorted). It can be added as one more `format` value later.
+
+**Found.** A real worker failed on a quiz without questions (`A game needs at least one question` in the engine). Such a game can't be started, but a quiz can be emptied afterwards; the report now lists just the teams then. A test covers it.
+
+## D-44 · Hourly cleanup of stale games (Celery beat)
+
+**Chosen.** `finish_stale_games`: a lobby older than `STALE_LOBBY_HOURS` (12) or a started game with no question and no answer for `STALE_GAME_HOURS` (6) becomes `finished`. The update is conditional on `state_version` and raises it, so a server still holding the old live state can't overwrite the result (the same fencing as the hub writes, D-35). The live state key in Redis is deleted. A started game gets its report. One `beat` service only (compose has exactly one).
+
+**Alternatives.** A cron job calling a management command (the brief asks for beat); Redis key TTLs alone (Postgres would still say `in_progress` forever).
+
+**Why.** Abandoned games kept their Redis state and showed as running in the host's list. No media tasks: the project has no media (FEATURE_INVENTORY section 8).

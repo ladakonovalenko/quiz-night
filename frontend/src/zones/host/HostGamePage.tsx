@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
 
-import { getGame, getQuiz, rotateScreenToken } from '../../api/endpoints'
+import { downloadReport, getGame, getQuiz, rotateScreenToken } from '../../api/endpoints'
 import { ApiError } from '../../api/http'
 import type { Game, Question } from '../../api/types'
 import { useAuth, useHostToken } from '../../auth/context'
@@ -89,10 +89,47 @@ function HostGame({ game, questions }: { game: Game; questions: Map<number, Ques
         <Card>
           <h2 className="mb-4 text-xl font-bold">{view.phase === 'finished' ? t.game.final : t.game.leaderboard}</h2>
           <Leaderboard standings={view.leaderboard} />
+          {view.phase === 'finished' && <ReportButton gameId={game.id} code={game.code} />}
         </Card>
       )}
       <Controls />
       <GameErrorToast />
+    </div>
+  )
+}
+
+// ---------- report ----------
+
+/** Downloads the CSV results table (the server builds it when the game ends). */
+function ReportButton({ gameId, code }: { gameId: number; code: string }) {
+  const token = useHostToken()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  async function download() {
+    setBusy(true)
+    setError(null)
+    try {
+      const blob = await downloadReport(token, gameId)
+      const href = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = href
+      link.download = `quiz-night-${code}.csv`
+      link.click()
+      URL.revokeObjectURL(href)
+    } catch (err: unknown) {
+      setError(err instanceof ApiError ? errorText(err.code, err.message) : errorText('internal_error'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-4">
+      <Button onClick={() => void download()} disabled={busy}>
+        {busy ? t.game.downloadingReport : t.game.downloadReport}
+      </Button>
+      {error && <ErrorText>{error}</ErrorText>}
     </div>
   )
 }

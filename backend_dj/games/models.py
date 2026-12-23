@@ -133,3 +133,27 @@ class Answer(models.Model):
 
     def __str__(self) -> str:
         return self.raw_text
+
+
+class GameReport(models.Model):
+    """A results table built by a background task when the game ends (games.tasks)."""
+
+    class Format(models.TextChoices):
+        CSV = "csv"
+
+    game = models.ForeignKey(Game, on_delete=models.CASCADE, related_name="reports")
+    format = models.CharField(max_length=8, choices=Format.choices, default=Format.CSV)
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "game_reports"
+        verbose_name = "звіт"
+        verbose_name_plural = "звіти"
+        constraints = [
+            # One report per game and format: running the task twice updates it.
+            models.UniqueConstraint(fields=["game", "format"], name="uq_game_reports_game_format")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.game.code}.{self.format}"

@@ -117,6 +117,21 @@ SIMPLE_JWT = {
 
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 
+# ---------- Celery ----------
+CELERY_BROKER_URL = APP.celery_broker_url or APP.redis_url
+CELERY_RESULT_BACKEND = None  # tasks store their result in Postgres themselves
+CELERY_TASK_ACKS_LATE = True  # a task survives a worker crash (tasks are idempotent)
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+CELERY_TASK_TIME_LIMIT = 120  # hard kill
+CELERY_TASK_SOFT_TIME_LIMIT = 90  # SoftTimeLimitExceeded inside the task
+CELERY_TASK_DEFAULT_QUEUE = "quiz"
+CELERY_BEAT_SCHEDULE = {
+    "finish-stale-games": {
+        "task": "games.tasks.finish_stale_games",
+        "schedule": 3600.0,  # every hour
+    },
+}
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
