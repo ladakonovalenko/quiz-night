@@ -1,0 +1,2 @@
+# Test data that looks like a key to gitleaks, not a secret (see the line it points to).
+9e4559efab6cbc7ab104df0c56d23063347b7182:backend/tests/api/test_auth.py:generic-api-key:211

@@ -208,7 +208,7 @@ async def test_a_strong_password_still_registers(client: AsyncClient) -> None:
         "/auth/register",
         json={
             "email": "strong@example.com",
-            "password": "lviv-quiz-night-2027",
+            "password": "lviv-quiz-night-2027",  # gitleaks:allow (test data, not a secret)
             "display_name": "X",
         },
     )
