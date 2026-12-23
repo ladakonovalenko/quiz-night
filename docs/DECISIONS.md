@@ -491,3 +491,41 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Alternatives.** A cron job calling a management command (the brief asks for beat); Redis key TTLs alone (Postgres would still say `in_progress` forever).
 
 **Why.** Abandoned games kept their Redis state and showed as running in the host's list. No media tasks: the project has no media (FEATURE_INVENTORY section 8).
+
+## D-45 · E2E on @playwright/test in TypeScript, against the real stack
+
+**Chosen.** `frontend/e2e/*.spec.ts`, `frontend/playwright.config.ts` (`npm run e2e`). The tests use real roles: the host on a desktop viewport, teams on a phone (`devices['Pixel 7']`), the room screen; Django + Celery worker + Postgres + Redis + Vite. A quiz and a game are created through REST; one host account per run (the sign-in limit is 10 per minute per IP — the first version registered a host per test and hit it). CI (`.github/workflows/e2e.yml`) uploads the HTML report, screenshots, videos and traces only when a test fails. `@playwright/test` is pinned to 1.63.0, the version whose Chromium build is installed.
+
+**Covered.** A full game with three phones and the projector to the final + CSV download; the correct answer never reaches the projector or a wrong team before the reveal — checked in the DOM *and* in every WebSocket frame those pages received; sign-in through the form; the screen without a token; a phone that goes offline (the answer waits in the queue and goes out when the network is back), then reloads (same team, same answer, not a second team); a late answer sent by a script with the team's own token is refused by the server (`question_closed`).
+
+**Alternatives.** Python Playwright (the earlier ad-hoc scripts): the frontend is TypeScript, and the tests share its language and types; Cypress (one browser tab at a time, a poor fit for host + phones + screen in one test).
+
+## D-46 · A silently dead WebSocket is noticed (pong timeout, offline event)
+
+**Found by the E2E test.** With the network off, the phone never showed "No connection": Chrome kept the socket "open", and so does a phone whose Wi-Fi drops without closing TCP. The answer would sit in a dead socket.
+
+**Chosen.** `GameSocket`: after every ping a 5 s timer; no pong → the socket is given up as if it closed with 1006, and the normal reconnect (backoff, snapshot) starts. The browser's `offline` event drops it at once, `online` reconnects at once without waiting for the backoff. Unit tests with fake timers.
+
+**Alternatives.** Only the `offline` event (misses a dead Wi-Fi that the OS still thinks is up); a shorter ping interval alone (still never notices a missing pong).
+
+## D-47 · A bounded Postgres pool per process (found by the load test)
+
+**Found by Locust.** 150 teams joining at once got `500`: Postgres `too many clients`. Under ASGI, Django runs every request in its own thread, and `CONN_MAX_AGE=60` kept one connection per thread; two instances quickly used all 100 slots.
+
+**Chosen.** psycopg's pool, built into Django 5.1+: `DB_POOL_SIZE` (default 10) connections per process at most, `CONN_MAX_AGE=0`; under a spike a request waits up to 10 s for a free connection instead of failing. Rule in `.env.example`: (instances × `DB_POOL_SIZE`) + workers < Postgres `max_connections`. Tests run without the pool (pytest-django creates and drops its own database).
+
+**Alternatives.** PgBouncer in front of Postgres (one more service; still a good idea for many instances); `CONN_MAX_AGE=0` alone (a new connection per request: no exhaustion, but no upper bound and slower).
+
+## D-48 · Locust load test: real games, answers 2 s before the deadline
+
+**Chosen.** `loadtest/locustfile.py`. Every Locust user is a team in a real game (one game per 50 teams — the server's limit); a host greenlet per game starts it, opens the review, accepts the group, reveals and moves on. Each team sends its answer `--before` (2) seconds before the deadline **on the server clock** (from `ends_at` and `server_now` in `question_started`), so all answers arrive in one burst. Measured as Locust "requests": `submit -> accepted`, `question_started fan-out` (host sends → team receives), `timer close lag`. 1 vs 2 instances are compared through the same nginx (port 8081 → one instance, 8080 → two), so the extra hop is the same in both. Results and their limits: `docs/LOAD_TEST.md`.
+
+**Alternatives.** The existing asyncio script `scripts/load_test.py` (kept; Locust was asked for and gives the standard report and CSV); k6 (JavaScript, its WebSocket API does not fit a host driving a game well).
+
+## D-49 · A join gives its DB connection back before waiting for the hub
+
+**Found by Locust** right after D-47: with the pool, even 30 teams joining at once sometimes got `500` — `couldn't get a connection after 10.00 sec`. `POST /join/{code}` is a sync view: it committed the team, then waited (`async_to_sync`) for the hub to add the team to the live game — still holding its pooled connection. The hub saves that change with a connection of its own. Ten joins at once held all ten connections and waited for each other until the pool timeout: a deadlock.
+
+**Chosen.** The view closes its connection (back to the pool) before calling the hub; everything it needs afterwards is already in memory. A regression test checks that the connection is closed at the moment the hub is called (and fails without the fix).
+
+**Alternatives.** A bigger pool (only moves the threshold); notifying the hub in the background without waiting (the response could then reach the phone before the host's lobby shows the team, and errors would be lost).
