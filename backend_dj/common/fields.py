@@ -15,6 +15,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
+from games.engine.errors import require
 from games.engine.normalize import has_visible_character, hidden_characters
 
 
@@ -70,8 +71,7 @@ class StrictText(serializers.Field):
 
 class VisibleName(StrictText):
     def to_internal_value(self, data: Any) -> str | None:
-        value = super().to_internal_value(data)
-        assert value is not None  # not optional
+        value = require(super().to_internal_value(data), "team name")  # never optional
         if hidden := hidden_characters(value):
             codes = ", ".join(f"U+{ord(ch):04X}" for ch in dict.fromkeys(hidden))
             raise serializers.ValidationError(

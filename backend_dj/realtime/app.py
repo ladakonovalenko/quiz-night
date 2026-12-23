@@ -1,20 +1,36 @@
 """The ASGI application: Django (HTTP) + Channels (WebSocket) + lifespan.
 
-create_app() builds one app instance with its own Runtime. Production uses the
-module-level `application` in config/asgi.py; tests call create_app() with their own
-settings, clock and sleeper (two calls = two server instances).
+create_app() builds one app instance with its own Runtime: settings, the game hub, the
+channel layer and limiters. Production uses the module-level `application` in
+config/asgi.py; tests call create_app() with their own settings, clock and sleeper
+(two calls = two server instances sharing Postgres and Redis).
 """
 
+import asyncio
+import itertools
 import logging
 from collections.abc import Awaitable, Callable, MutableMapping
+from types import SimpleNamespace
 from typing import Any
 
+from channels.layers import InMemoryChannelLayer, channel_layers
 from channels.routing import ProtocolTypeRouter, URLRouter
 from django.core.asgi import get_asgi_application
+from redis.asyncio import Redis
 
 from common.app_settings import AppSettings, get_app_settings
 from common.runtime import SCOPE_KEY, Runtime
 from common.throttling import rest_limiters
+from games.engine.clock import Clock, SystemClock
+from games.engine.state import Role
+from realtime.broadcast import ChannelLayerBroadcaster
+from realtime.connections import ConnectionManager
+from realtime.db import GameDatabase
+from realtime.hub import GameHub, Sleeper
+from realtime.logging_setup import install_log_redaction
+from realtime.rate_limit import SlidingWindow
+from realtime.redis_store import LocalGameLocks, RedisGameLocks, RedisStateStore, RedisTimerClaims
+from realtime.store import InMemoryStateStore
 
 logger = logging.getLogger(__name__)
 
@@ -22,11 +38,39 @@ Scope = MutableMapping[str, Any]
 Receive = Callable[[], Awaitable[MutableMapping[str, Any]]]
 Send = Callable[[MutableMapping[str, Any]], Awaitable[None]]
 
+_app_ids = itertools.count(1)
+
+
+class HubService:
+    """Starts and stops the hub's parts with the app (ASGI lifespan)."""
+
+    def __init__(self, hub: GameHub, broadcaster: ChannelLayerBroadcaster, redis: Redis | None):
+        self.hub = hub
+        self.broadcaster = broadcaster
+        self.redis = redis
+
+    async def start(self) -> None:
+        install_log_redaction()
+        await self.broadcaster.start()
+
+    async def stop(self) -> None:
+        await self.hub.shutdown()
+        await self.broadcaster.stop()
+        if self.redis is not None:
+            await self.redis.aclose()
+
 
 class QuizApp:
     def __init__(self, runtime: Runtime, router: Any) -> None:
         self.runtime = runtime
         self._router = router
+
+    @property
+    def state(self) -> SimpleNamespace:
+        """`app.state.hub` / `.redis` / `.settings`, like the FastAPI app (used by tests)."""
+        hub_service = self.runtime.services["hub"]
+        redis = getattr(hub_service.store, "_redis", None)
+        return SimpleNamespace(settings=self.runtime.settings, hub=hub_service, redis=redis)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -40,7 +84,7 @@ class QuizApp:
             if event["type"] == "lifespan.startup":
                 try:
                     await self.runtime.start()
-                except Exception as error:  # pragma: no cover - reported to the server
+                except Exception as error:
                     logger.exception("Startup failed")
                     await send({"type": "lifespan.startup.failed", "message": str(error)})
                     return
@@ -51,11 +95,82 @@ class QuizApp:
                 return
 
 
-def create_app(settings: AppSettings | None = None, **options: Any) -> QuizApp:
+def _channel_layer(settings: AppSettings) -> Any:
+    if settings.state_store == "memory":
+        return InMemoryChannelLayer()
+    # The pub/sub flavour keeps no group membership in Redis keys: if Redis loses its data
+    # (a free Key Value restarts), live sockets still get their events (see D-36).
+    from channels_redis.pubsub import RedisPubSubChannelLayer
+
+    return RedisPubSubChannelLayer(
+        hosts=[settings.redis_url], prefix=f"{settings.redis_prefix}:asgi"
+    )
+
+
+def create_hub_service(
+    settings: AppSettings, clock: Clock, sleeper: Sleeper | None, layer: Any
+) -> HubService:
+    """Picks the single-process or the multi-process (Redis) set of parts."""
+    connections = ConnectionManager(
+        limits={
+            Role.TEAM: settings.ws_max_connections_per_team,
+            Role.SCREEN: settings.ws_max_connections_per_screen,
+            Role.HOST: settings.ws_max_connections_per_host,
+        }
+    )
+    broadcaster = ChannelLayerBroadcaster(layer, connections, settings.redis_prefix)
+    sleep = sleeper or asyncio.sleep
+    if settings.state_store == "memory":
+        hub = GameHub(
+            store=InMemoryStateStore(),
+            locks=LocalGameLocks(),
+            connections=connections,
+            broadcaster=broadcaster,
+            database=GameDatabase(),
+            clock=clock,
+            sleeper=sleep,
+        )
+        return HubService(hub, broadcaster, None)
+    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    prefix = settings.redis_prefix
+    hub = GameHub(
+        store=RedisStateStore(redis, prefix),
+        locks=RedisGameLocks(redis, prefix),
+        connections=connections,
+        broadcaster=broadcaster,
+        database=GameDatabase(),
+        clock=clock,
+        timer_claims=RedisTimerClaims(redis, prefix),
+        sleeper=sleep,
+    )
+    return HubService(hub, broadcaster, redis)
+
+
+def create_app(
+    settings: AppSettings | None = None,
+    *,
+    clock: Clock | None = None,
+    sleeper: Sleeper | None = None,
+) -> QuizApp:
     from realtime.routing import websocket_urlpatterns
 
     settings = settings or get_app_settings()
-    runtime = Runtime(settings=settings, services={"rest_limiters": rest_limiters(settings)})
+    layer = _channel_layer(settings)
+    # Register this app's layer under its own alias; consumers of this app use it.
+    alias = f"quiz-app-{next(_app_ids)}"
+    channel_layers.backends[alias] = layer
+    hub_service = create_hub_service(settings, clock or SystemClock(), sleeper, layer)
+    runtime = Runtime(
+        settings=settings,
+        services={
+            "rest_limiters": rest_limiters(settings),
+            "ws_handshake_limiter": SlidingWindow(settings.ws_handshakes_per_minute),
+            "layer_alias": alias,
+            "broadcaster": hub_service.broadcaster,
+            "hub": hub_service.hub,
+        },
+        managed=[hub_service],
+    )
     router = ProtocolTypeRouter(
         {
             "http": get_asgi_application(),

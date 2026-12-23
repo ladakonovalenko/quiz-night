@@ -6,6 +6,8 @@ pytest-asyncio==1.5.0
 pytest-timeout==2.4.0
 pytest-cov==7.1.0
 httpx==0.29.0
+# channels.testing (WebsocketCommunicator) imports daphne.
+daphne==4.2.3
 # Starlette's TestClient speaks ASGI HTTP + WebSocket to our Django/Channels app.
 starlette==1.11.2
 ruff==0.17.8

@@ -3,6 +3,7 @@
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from common import limits
 
@@ -113,7 +114,8 @@ class Answer(models.Model):
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="answers")
     raw_text = models.CharField(max_length=limits.ANSWER_MAX_LENGTH)
     normalized_text = models.CharField(max_length=limits.ANSWER_MAX_LENGTH)
-    submitted_at = models.DateTimeField(auto_now_add=True)
+    # Set by the game engine's clock (not auto_now_add, which would overwrite it).
+    submitted_at = models.DateTimeField(default=timezone.now)
     is_correct = models.BooleanField(null=True, blank=True)
     points_awarded = models.IntegerField(default=0, db_default=0)
     judged_at = models.DateTimeField(null=True, blank=True)

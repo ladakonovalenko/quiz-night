@@ -6,13 +6,16 @@ the app over HTTP or WebSocket use `transactional_db`: the app runs its database
 in other threads, so the test data must be committed, and tables are emptied afterwards.
 """
 
-from collections.abc import AsyncIterator, Callable
-from typing import Any
+import os
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
+from typing import Any, NoReturn
 
 import pytest
 from asgiref.sync import sync_to_async
 from django.db import connection
 from httpx import ASGITransport, AsyncClient
+from redis import Redis as SyncRedis
 
 from common.app_settings import AppSettings
 from realtime.app import QuizApp, create_app
@@ -92,3 +95,50 @@ def make_token(host_id: int, *, lifetime_minutes: int = 60, token_type: str = "h
 
 def any_value(_: Any) -> bool:
     return True
+
+
+# ---------- Redis ----------
+
+TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
+
+
+def redis_available() -> bool:
+    client = SyncRedis.from_url(TEST_REDIS_URL, socket_connect_timeout=1)
+    try:
+        return bool(client.ping())
+    except Exception:
+        return False
+    finally:
+        client.close()
+
+
+_REDIS_UP: bool | None = None
+
+
+def redis_missing(required: bool) -> NoReturn:
+    """Skips the test locally, but fails it when Redis is required (REQUIRE_REDIS=1 in CI).
+
+    A skip in CI would turn the most important tests (two instances, restarts) into a
+    silent green run if the Redis service ever broke.
+    """
+    message = f"Redis is not reachable at {TEST_REDIS_URL}"
+    if required:
+        pytest.fail(f"{message}, but REQUIRE_REDIS=1", pytrace=False)
+    pytest.skip(message)
+
+
+@pytest.fixture
+def redis_prefix() -> Iterator[str]:
+    """A unique key prefix per test; all its keys are deleted afterwards."""
+    global _REDIS_UP
+    if _REDIS_UP is None:
+        _REDIS_UP = redis_available()
+    if not _REDIS_UP:
+        redis_missing(required=os.environ.get("REQUIRE_REDIS") == "1")
+    prefix = f"test-{uuid.uuid4().hex[:12]}"
+    yield prefix
+    client = SyncRedis.from_url(TEST_REDIS_URL)
+    keys = list(client.scan_iter(f"{prefix}*"))
+    if keys:
+        client.delete(*keys)
+    client.close()

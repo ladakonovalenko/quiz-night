@@ -1,5 +1,7 @@
-"""WebSocket routes. The game socket arrives in stage 4."""
+"""WebSocket routes."""
 
-from typing import Any
+from django.urls import path
 
-websocket_urlpatterns: list[Any] = []
+from realtime.consumers import GameConsumer
+
+websocket_urlpatterns = [path("ws/games/<str:code>", GameConsumer.as_asgi())]
