@@ -52,6 +52,48 @@ services:
       redis:
         condition: service_healthy
 
+  # Two instances behind nginx: the scaling demo (docs/SCALING.md).
+  #   docker compose --profile scaling up --build
+  # API on http://localhost:8080 (round-robin over web1 and web2).
+  web1: &scaled-web
+    profiles: ["scaling"]
+    build: ./backend_dj
+    command: sh -c "python manage.py migrate --noinput && uvicorn config.asgi:application --host 0.0.0.0 --port 8000"
+    env_file:
+      - path: .env
+        required: false
+    environment: &scaled-env
+      DJANGO_SETTINGS_MODULE: config.settings.dev
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:-quiz}@postgres:5432/${POSTGRES_DB:-quiz}
+      REDIS_URL: redis://redis:6379/0
+      STATE_STORE: redis
+      TRUSTED_PROXY_HOPS: "1"
+      INSTANCE_NAME: web1
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web2:
+    <<: *scaled-web
+    # web1 runs the migrations; web2 only starts.
+    command: uvicorn config.asgi:application --host 0.0.0.0 --port 8000
+    environment:
+      <<: *scaled-env
+      INSTANCE_NAME: web2
+
+  nginx:
+    profiles: ["scaling"]
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./deploy/nginx/scaling.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - web1
+      - web2
+
   postgres:
     image: postgres:16-alpine
     environment:
