@@ -30,6 +30,14 @@ jobs:
       - name: Shell scripts (shellcheck)
         run: shellcheck deploy/*.sh backend/start.sh
 
+      - name: PowerShell scripts (PSScriptAnalyzer, syntax that Windows PowerShell 5.1 runs)
+        shell: pwsh
+        run: |
+          Install-Module PSScriptAnalyzer -Scope CurrentUser -Force
+          $found = Invoke-ScriptAnalyzer -Path scripts -Settings scripts/PSScriptAnalyzerSettings.psd1
+          $found | Format-Table ScriptName, Line, RuleName, Message -AutoSize | Out-String -Width 200
+          if ($found) { exit 1 }
+
       - name: Blueprint (render.yaml) declares what production needs, no literal secrets
         run: python scripts/check_env.py --blueprint render.yaml
 

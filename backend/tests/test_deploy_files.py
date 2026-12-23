@@ -160,3 +160,12 @@ def test_vercel_no_longer_deploys_from_git() -> None:
     build the new code: it would break the old site that a rollback returns to."""
     config = json.loads((ROOT / "frontend" / "vercel.json").read_text())
     assert config["git"]["deploymentEnabled"] is False
+
+
+def test_powershell_scripts_are_utf8_with_bom() -> None:
+    """Windows PowerShell 5.1 reads a .ps1 without a BOM as ANSI: the Ukrainian messages
+    and the ✅/❌ summary would turn into garbage."""
+    scripts = sorted((ROOT / "scripts").glob("*.ps1"))
+    assert len(scripts) >= 4
+    for script in scripts:
+        assert script.read_bytes().startswith(b"\xef\xbb\xbf"), script.name
