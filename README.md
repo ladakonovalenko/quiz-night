@@ -124,7 +124,7 @@ All decisions with their alternatives are in [docs/DECISIONS.md](docs/DECISIONS.
 **A parity contract for the migration.**
 - [docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md) lists 83 behaviours of the FastAPI version: REST formats, WebSocket close codes, messages, game rules.
 - Each one is linked to the tests that prove it on Django, and a test checks that every linked test exists.
-- Old JWTs, URLs and the database schema keep working. `manage.py import_legacy` copies data from the old database.
+- Old URLs and the database schema keep working; `manage.py import_legacy` copies the data (with `--dry-run` and a rehearsal script). Old host tokens do not: sessions moved to httpOnly cookies, so every host signs in once after the switch (D-63).
 
 **Role-filtered snapshots.**
 - Before the reveal, the correct answer never reaches teams or the projector, and the projector never sees answer texts.
@@ -196,33 +196,35 @@ docker compose up -d postgres redis
 cd backend
 pip install -r requirements-dev.txt
 ruff check .; mypy
-pytest --cov                    # 964 tests, coverage ≥ 95 % enforced (now ≈ 97 %)
+pytest --cov                    # 1 109 tests, coverage ≥ 95 % enforced (now ≈ 97 %)
 
 cd ../frontend
-npm run typecheck; npm run lint; npm test; npm run build   # 196 tests
+npm run typecheck; npm run lint; npm run test:coverage; npm run build   # 276 tests, coverage floors per zone
 npm run e2e                     # Playwright: needs the backend and a Celery worker running
 ```
 
 | Suite | Tests | What it covers |
 |---|---|---|
-| `backend/tests/engine` | 559 | every command × role × phase, the deadline at ±1 ms, timers, scoring and shared places, role filtering, normalization and grouping (Ukrainian cases), team-name rules |
-| `backend/tests/ws` | 122 | WebSocket scenarios, most run on both the **memory and Redis** backends: full games, close codes, reconnects, permissions, timers, late teams, protocol errors, limits, server restart, Redis losing data, two instances, failures after a commit; the state rebuilt from PostgreSQL equals the live state after every command; Channels `WebsocketCommunicator` tests; metrics |
-| `backend/tests/api` | 86 | every endpoint incl. permissions (foreign ids → 404), validation (422 with field paths), one error format, CSV report, join without a pool deadlock |
-| `backend/tests/realtime` + others | 197 | Redis lock/store/limits, channel layer, codec, models and constraints, admin, migrations ≡ models, settings, Celery tasks (idempotency, retries, broker outage), logs/metrics/readiness, OpenAPI schema is current, production files, the parity inventory |
-| `frontend` (vitest) | 196 | reducer and Redux store, clock sync, reconnect, WebSocket client (send queue, dead-socket detection), the team's phone end to end with Testing Library, the host's review panel, screen formats and sounds, WCAG contrast, both languages |
-| `frontend/e2e` (Playwright) | 5 | a real game with three phones and the projector to the final and the CSV download; the correct answer hidden from the projector and other teams in every WebSocket frame; a phone going offline and reloading; a late answer refused by the server; sign-in |
+| `backend/tests/engine` | 570 | every command × role × phase, the deadline at ±1 ms, timers, scoring and shared places, role filtering, normalization and grouping (Ukrainian cases), team-name rules |
+| `backend/tests/ws` | 162 | WebSocket scenarios, most run on both the **memory and Redis** backends: full games, close codes, reconnects, permissions, timers, late teams, protocol errors, limits, server restart, Redis losing data, two instances, failures after a commit; the state rebuilt from PostgreSQL equals the live state after every command; Channels `WebsocketCommunicator` tests; metrics |
+| `backend/tests/api` | 127 | every endpoint incl. permissions (foreign ids → 404), validation (422 with field paths), one error format, CSV report, join without a pool deadlock |
+| `backend/tests/realtime` + others | 250 | Redis lock/store/limits, channel layer, codec, models and constraints, admin, migrations ≡ models, settings, Celery tasks (idempotency, retries, broker outage), logs/metrics/readiness, OpenAPI schema is current, production files, the parity inventory |
+| `frontend` (vitest) | 276 | zod schemas for every REST/WS/localStorage shape (types inferred and checked against OpenAPI), the service worker's routing, the host's game and quiz editor and the projector in every phase, reducer and Redux store, clock sync, reconnect, WebSocket client (send queue, dead-socket detection), the team's phone end to end with Testing Library, the host's review panel, screen formats and sounds, WCAG contrast, both languages |
+| `frontend/e2e` (Playwright) | 11 | axe on every page and game phase (25 states, 0 violations); cookie sessions, silent refresh, WebSocket tickets, logout; offline shell of the production build; a real game with three phones and the projector to the final and the CSV download; the correct answer hidden from the projector and other teams in every WebSocket frame; a phone going offline and reloading; a late answer refused by the server; sign-in |
 
 CI (GitHub Actions) runs on every push and pull request: backend (ruff, mypy, migrations check, pytest
 with real PostgreSQL and Redis, where Redis tests may not be skipped); frontend (typecheck, lint,
 vitest, build, the generated API types are current); Playwright against the real stack, uploading
-screenshots, videos and traces when a test fails; production files (shellcheck, image builds, `nginx -t`).
+screenshots, videos and traces when a test fails; production files (shellcheck, PSScriptAnalyzer, `render.yaml` check, image builds, a smoke game in the image Render runs next to Postgres 18 and Redis, `nginx -t`).
 
 ### What the tests found
 
 The browser and load tests found three real bugs, now fixed and covered:
 - a phone whose Wi-Fi dropped silently kept a dead socket: there is now a pong timeout and `offline`/`online` handling;
 - under ASGI every request thread kept its own Postgres connection until Postgres refused new clients: now a bounded psycopg pool;
-- a join held its pooled connection while waiting for the hub, which needed one too: ten joins at once deadlocked.
+- a join held its pooled connection while waiting for the hub, which needed one too: ten joins at once deadlocked;
+- under load, answers that reached the server before the deadline were refused as late (judged when their turn for the game lock came): now judged by arrival time (D-66);
+- the switch-over scripts found that a fresh `.env` copied from `.env.example` stopped Django (`COOKIE_SECURE=`), and that a settings error printed the tail of a secret into the logs.
 
 ## Load test
 
@@ -257,7 +259,7 @@ games run at once. Details, raw numbers and how to repeat: [docs/LOAD_TEST.md](d
 
 ## Real-time protocol
 
-`wss://<api>/ws/games/{code}?token=<host JWT>` | `?team_token=…` | `?screen_token=…`. Messages are
+`wss://<site>/ws/games/{code}?ticket=<one-time host ticket>` | `?team_token=…` | `?screen_token=…`. Messages are
 `{"type": "...", "payload": {...}}`. Every message and rule is listed in
 [docs/FEATURE_INVENTORY.md](docs/FEATURE_INVENTORY.md); TypeScript types are in `frontend/src/realtime/protocol.ts`.
 
@@ -287,6 +289,27 @@ open (an answer refused by the game rules gets `answer_rejected` with a `reason`
 REST errors have the same shape, `{"error": {"code", "message"}}`. Validation errors (422) use the
 code `validation_error` and add `fields: [{"field", "message"}]` (submitted values are never echoed).
 
+**How a host signs in** (S-07, S-08; D-62 – D-65):
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (app)
+    participant S as Server (/api, /ws on the same site)
+    B->>S: POST /api/auth/login
+    S-->>B: {host} + cookies: qn_access (httpOnly, 15 min), qn_refresh (httpOnly, 14 days, /api/auth/), qn_csrf (readable)
+    B->>S: POST /api/quizzes + X-CSRF-Token (= qn_csrf)
+    S-->>B: 401 (access expired)
+    B->>S: POST /api/auth/refresh (one request for all waiting calls)
+    S-->>B: new pair; the old refresh token is blacklisted
+    B->>S: POST /api/auth/ws-ticket {game_code}
+    S-->>B: {ticket} (30 s, one game, one use)
+    B->>S: WSS /ws/games/K7MP4Q?ticket=…
+```
+
+- Page scripts never see a host token: an XSS cannot steal the session. Writes need the CSRF header; programs can still send `Authorization: Bearer`.
+- Teams and room screens keep per-game tokens in localStorage (validated with zod on read): they are not accounts, open one game only and must survive a phone reload (D-65).
+- Every server response is checked with zod at the edge (REST, WebSocket, localStorage); an unexpected shape becomes a clear error, not a crash later (U-03).
+
 **Security notes:**
 - Passwords: bcrypt (≤ 72 bytes enforced). Team and screen tokens are 32 random bytes, and only their SHA-256 is stored.
 - A host only ever sees their own data: foreign ids answer 404, never 403. The same holds in the admin.
@@ -299,7 +322,7 @@ code `validation_error` and add `fields: [{"field", "message"}]` (submitted valu
 
 ## Deployment and operations
 
-- **Simplest:** backend on Render, frontend on Vercel — [docs/deploy.md](docs/deploy.md).
+- **Simplest:** one Render Blueprint ([`render.yaml`](render.yaml)): the app, the API and WebSockets in one web service, a Celery worker, Key Value and Postgres — [docs/deploy.md](docs/deploy.md). Switching an existing deployment over, with a backup, a rehearsal and a rollback: [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md).
 - **Own server:** [docs/DEPLOY_VPS.md](docs/DEPLOY_VPS.md). Prepared and checked, not yet deployed.
   - `docker-compose.prod.yml`: nginx with HTTPS (Let's Encrypt), two API instances, Celery, Postgres and Redis without public ports.
   - `deploy/setup_server.sh`: Ubuntu hardening — SSH keys only, ufw 22/80/443, a separate user, Docker, fail2ban.
@@ -338,7 +361,6 @@ scripts/             seed, wake, backup, load test, scaling proof
 - photo and audio questions (no media today; Cloudinary is the likely choice);
 - a PDF report next to the CSV one;
 - PgBouncer in front of Postgres for many instances;
-- tests for the projector views and the quiz editor in the browser;
 - automated mutation testing (e.g. mutmut);
 - seasons and ratings across games; jokers (double points for one round).
 

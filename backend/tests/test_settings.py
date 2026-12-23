@@ -192,3 +192,13 @@ def test_every_production_problem_is_reported_at_once(monkeypatch: pytest.Monkey
     text = str(error.value)
     for part in ("JWT_SECRET must be at least 32", "DJANGO_SECRET_KEY must be set", "DATABASE_URL"):
         assert part in text, part
+
+
+def test_a_fresh_env_copied_from_the_example_loads() -> None:
+    """setup_local.ps1 copies .env.example to .env: every line of it must be accepted
+    (an empty COOKIE_SECURE= stopped Django from starting on a fresh checkout)."""
+    from pathlib import Path
+
+    example = Path(__file__).resolve().parents[2] / ".env.example"
+    settings = AppSettings(_env_file=example)  # type: ignore[call-arg]
+    assert settings.cookie_secure is None
