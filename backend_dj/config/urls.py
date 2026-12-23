@@ -3,7 +3,7 @@ from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from accounts.views import LoginView, MeView, RegisterView
-from common.views import HealthView
+from common.views import HealthView, MetricsView, ReadyView
 from games.views import (
     GameDetailView,
     GameListView,
@@ -26,6 +26,8 @@ from quizzes.views import (
 # The same paths as the FastAPI version (no trailing slashes), so the frontend is unchanged.
 urlpatterns = [
     path("health", HealthView.as_view(), name="health"),
+    path("ready", ReadyView.as_view(), name="ready"),
+    path("metrics", MetricsView.as_view(), name="metrics"),
     # auth
     path("auth/register", RegisterView.as_view(), name="register"),
     path("auth/login", LoginView.as_view(), name="login"),

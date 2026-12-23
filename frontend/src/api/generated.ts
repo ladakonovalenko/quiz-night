@@ -251,6 +251,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description GET /ready: can this instance serve games right now? Checks Postgres and Redis.
+         *
+         *     /health says "the process is up" (restart it if not); /ready says "send it traffic"
+         *     (a load balancer or deploy script waits for 200 before switching to it).
+         */
+        get: operations["ready_retrieve"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/rounds/{round_id}": {
         parameters: {
             query?: never;
@@ -434,6 +456,12 @@ export interface components {
             readonly created_at: string;
             /** Format: date-time */
             readonly updated_at: string;
+        };
+        Ready: {
+            status: string;
+            checks: {
+                [key: string]: string;
+            };
         };
         /** @description Unknown fields are an error (pydantic extra="forbid"): a typo is not silently ignored. */
         RegisterRequest: {
@@ -969,6 +997,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QuizDetail"];
+                };
+            };
+        };
+    };
+    ready_retrieve: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Ready"];
+                };
+            };
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };
