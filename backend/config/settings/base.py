@@ -36,6 +36,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "common.observability.RequestIdMiddleware",  # first: every later log line has the id
     "common.metrics.HttpMetricsMiddleware",
+    "common.language.ApiInEnglishMiddleware",  # the admin stays Ukrainian
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",

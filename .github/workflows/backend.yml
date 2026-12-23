@@ -68,8 +68,10 @@ jobs:
           ruff check . && ruff check --config pyproject.toml ../scripts ../loadtest
           ruff format --check . && ruff format --check --config pyproject.toml ../scripts ../loadtest
 
-      - name: Types (mypy)
-        run: mypy
+      - name: Types (mypy), also scripts/
+        run: |
+          mypy
+          mypy ../scripts
 
       - name: Migrations are up to date
         run: python manage.py makemigrations --check --dry-run

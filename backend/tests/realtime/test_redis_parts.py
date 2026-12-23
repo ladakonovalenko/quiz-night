@@ -14,8 +14,7 @@ from games.engine.commands import Actor
 from games.engine.messages import Audience, Outgoing
 from games.engine.state import Phase
 from games.models import Answer
-from realtime.app import QuizApp as FastAPI
-from realtime.app import create_app
+from realtime.app import QuizApp, create_app
 from realtime.broadcast import decode_batch, encode_batch
 from realtime.redis_store import (
     LocalGameLocks,
@@ -204,7 +203,7 @@ def test_broadcast_batch_round_trip() -> None:
 
 
 @pytest.fixture(params=["memory", "redis"])
-async def live_app(request, settings_obj: Settings, transactional_db) -> AsyncIterator[FastAPI]:
+async def live_app(request, settings_obj: Settings, transactional_db) -> AsyncIterator[QuizApp]:
     overrides: dict = {"state_store": request.param}
     if request.param == "redis":
         overrides |= {
@@ -217,7 +216,7 @@ async def live_app(request, settings_obj: Settings, transactional_db) -> AsyncIt
     await app.runtime.stop()
 
 
-async def test_simultaneous_answers_are_all_kept(live_app: FastAPI) -> None:
+async def test_simultaneous_answers_are_all_kept(live_app: QuizApp) -> None:
     """30 teams press "send" at the same moment, some of them twice.
     Without the game lock, concurrent read-modify-write would lose answers."""
     transport = ASGITransport(app=live_app)
@@ -268,7 +267,7 @@ async def test_startup_fails_fast_when_redis_is_down() -> None:
 # ---------- client gone during the snapshot (found in an end-to-end run) ----------
 
 
-async def test_client_that_leaves_during_snapshot_is_not_kept(live_app: FastAPI) -> None:
+async def test_client_that_leaves_during_snapshot_is_not_kept(live_app: QuizApp) -> None:
     from starlette.websockets import WebSocketDisconnect
 
     from realtime.connections import Connection

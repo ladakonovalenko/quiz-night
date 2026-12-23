@@ -67,7 +67,8 @@ class QuizApp:
 
     @property
     def state(self) -> SimpleNamespace:
-        """`app.state.hub` / `.redis` / `.settings`, like the FastAPI app (used by tests)."""
+        """`app.state.hub` / `.redis` / `.settings`: the handles the WebSocket tests use to
+        reach into a running app (kept from the FastAPI tests, which were ported as is)."""
         hub_service = self.runtime.services["hub"]
         redis = getattr(hub_service.store, "_redis", None)
         return SimpleNamespace(settings=self.runtime.settings, hub=hub_service, redis=redis)

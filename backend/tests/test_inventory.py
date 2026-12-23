@@ -38,12 +38,16 @@ def test_every_frontend_test_file_in_the_inventory_exists() -> None:
     assert [f for f in sorted(files) if not (ROOT / f).exists()] == []
 
 
-def test_every_feature_has_a_parity_note() -> None:
+def test_every_feature_has_a_status_and_a_note() -> None:
     rows = [
         line
         for line in INVENTORY.read_text(encoding="utf-8").splitlines()
-        if re.match(r"^\| [ARWGUI]-\d\d \|", line)
+        if re.match(r"^\| [ARWGUIX]-\d\d \|", line)
     ]
-    assert len(rows) == 83
-    empty = [row.split(" | ")[0] for row in rows if row.rstrip().endswith("| |")]
-    assert empty == []
+    assert len(rows) == 83 + 8  # the original list + what the audit found
+    for row in rows:
+        parity = row.rstrip().rstrip("|").rsplit(" | ", 1)[1].strip()
+        assert parity[:1] in {"✅", "⚠", "❌"}, row[:40]
+        assert len(parity) > 3, row[:40]
+    lost = [row.split(" | ")[0] for row in rows if "| ❌" in row]
+    assert lost == [], f"features lost in the migration: {lost}"
