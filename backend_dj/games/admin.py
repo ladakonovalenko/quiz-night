@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from games.models import Answer, Game, Team
+from games.models import Answer, Game, GameReport, Team
 
 
 class TeamInline(admin.TabularInline):
@@ -34,3 +34,9 @@ class AnswerAdmin(admin.ModelAdmin):
     list_display = ("raw_text", "team", "question", "is_correct", "points_awarded")
     list_filter = ("is_correct",)
     search_fields = ("raw_text", "team__name")
+
+
+@admin.register(GameReport)
+class GameReportAdmin(admin.ModelAdmin):
+    list_display = ("game", "format", "created_at")
+    readonly_fields = ("game", "format", "content", "created_at")
