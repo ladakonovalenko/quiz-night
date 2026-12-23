@@ -1,3 +1,5 @@
+import type { z } from 'zod'
+
 import { API_URL } from '../lib/config'
 
 /** Error in the backend format: {"error": {"code", "message"}}. */
@@ -113,12 +115,34 @@ async function sendWithRefresh(method: Method, path: string, body: unknown): Pro
   return (await refreshOnce()) ? send(method, path, body) : response
 }
 
-export async function request<T>(method: Method, path: string, options: { body?: unknown } = {}): Promise<T> {
+/**
+ * Calls the API. With `schema` the answer is checked (U-03): a body that does not match
+ * is an ApiError `invalid_response` (and a console error), never a silent wrong value.
+ */
+export async function request<S extends z.ZodType>(
+  method: Method,
+  path: string,
+  options: { body?: unknown; schema: S },
+): Promise<z.infer<S>>
+export async function request(method: Method, path: string, options?: { body?: unknown }): Promise<void>
+export async function request(
+  method: Method,
+  path: string,
+  options: { body?: unknown; schema?: z.ZodType } = {},
+): Promise<unknown> {
   const response = await sendWithRefresh(method, path, options.body)
-  if (response.status === 204) return undefined as T
+  if (response.status === 204) return undefined
   const data: unknown = await response.json().catch(() => null)
   if (!response.ok) throw toApiError(response.status, data)
-  return data as T
+  if (!options.schema) return undefined
+  const parsed = options.schema.safeParse(data)
+  if (parsed.success) return parsed.data
+  const details = parsed.error.issues
+    .slice(0, 3)
+    .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+    .join('; ')
+  console.error(`API ${method} ${path}: unexpected response: ${details}`, { body: data })
+  throw new ApiError(response.status, 'invalid_response', details)
 }
 
 /** GET a file (e.g. the CSV report): the body as a Blob, errors as ApiError. */

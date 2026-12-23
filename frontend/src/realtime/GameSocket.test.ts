@@ -314,3 +314,40 @@ describe('GameSocket with a URL that is fetched per connection (host tickets, S-
     expect(FakeSocket.instances).toHaveLength(0)
   })
 })
+
+describe('GameSocket checks what the server sends (U-03)', () => {
+  it('a message that does not match the protocol becomes a clear error, and is logged', () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { socket, messages } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+
+    // e.g. a server of another version: the question has no text
+    latest().serverSends({ type: 'question_started', payload: { question: { id: 1 } } } as unknown as ServerMessage)
+
+    expect(messages).toHaveLength(1)
+    expect(messages[0]?.type).toBe('error')
+    expect(messages[0]?.payload).toMatchObject({ code: 'invalid_server_message' })
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('question_started'), expect.anything())
+    socket.close()
+  })
+
+  it('a valid message passes through unchanged', () => {
+    const { socket, messages } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+    latest().serverSends({ type: 'answers_count', payload: { submitted: 1, total: 3 } })
+    expect(messages).toEqual([{ type: 'answers_count', payload: { submitted: 1, total: 3 } }])
+    socket.close()
+  })
+
+  it('text that is not JSON at all is an error too, not a crash', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    const { socket, messages } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+    latest().onmessage?.({ data: '<html>proxy error</html>' })
+    expect(messages[0]?.type).toBe('error')
+    socket.close()
+  })
+})
