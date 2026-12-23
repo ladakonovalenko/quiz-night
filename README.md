@@ -322,7 +322,7 @@ sequenceDiagram
 
 ## Deployment and operations
 
-- **Simplest:** one Render Blueprint ([`render.yaml`](render.yaml)): the app, the API and WebSockets in one web service, a Celery worker, Key Value and Postgres — [docs/deploy.md](docs/deploy.md). Switching an existing deployment over, with a backup, a rehearsal and a rollback: [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md).
+- **Simplest:** one Render Blueprint ([`render.yaml`](render.yaml)): the app, the API and WebSockets in one web service with Key Value and Postgres; without a paid worker the web service builds the reports and cleans up itself (`BACKGROUND_TASKS=inline`, D-71) — [docs/deploy.md](docs/deploy.md). Switching an existing deployment over, with a backup, a rehearsal and a rollback: [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md).
 - **Own server:** [docs/DEPLOY_VPS.md](docs/DEPLOY_VPS.md). Prepared and checked, not yet deployed.
   - `docker-compose.prod.yml`: nginx with HTTPS (Let's Encrypt), two API instances, Celery, Postgres and Redis without public ports.
   - `deploy/setup_server.sh`: Ubuntu hardening — SSH keys only, ufw 22/80/443, a separate user, Docker, fail2ban.

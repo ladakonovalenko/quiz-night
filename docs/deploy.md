@@ -2,15 +2,14 @@
 
 > Власний сервер (nginx, HTTPS, два інстанси) — у [`DEPLOY_VPS.md`](DEPLOY_VPS.md). Перемикання **наявного** деплою зі старої схеми (FastAPI + Vercel), з бекапом, імпортом даних і відкатом — у [`DEPLOY_CHECKLIST.md`](DEPLOY_CHECKLIST.md). Тут — новий деплой з нуля.
 
-Схема (D-68): **один** вебсервіс Render віддає застосунок, API (`/api`) і WebSocket (`/ws`) з одного сайту, тож cookie ведучого — першої сторони. Поруч — воркер Celery, **Key Value** (Redis-сумісне сховище) і **Postgres**. Усе описано в [`render.yaml`](../render.yaml).
+Схема (D-68): **один** вебсервіс Render віддає застосунок, API (`/api`) і WebSocket (`/ws`) з одного сайту, тож cookie ведучого — першої сторони. Поруч — **Key Value** (Redis-сумісне сховище) і **Postgres**. Воркера Celery за замовчуванням немає (у нього немає безкоштовного плану): звіт після гри й прибирання старих ігор робить сам вебсервіс (`BACKGROUND_TASKS=inline`, D-71). Як увімкнути воркер — у коментарі над його блоком у `render.yaml`. Усе описано в [`render.yaml`](../render.yaml).
 
 ```mermaid
 flowchart LR
     U["Телефони · ноутбук · проєктор"] -- "HTTPS + WSS" --> W["quiz-night<br/>застосунок + API + WS (Docker)"]
     W -- "internal URL" --> PG[("quiz-night-db<br/>Postgres 18")]
     W -- "internal URL" --> KV[("quiz-night-kv<br/>Key Value, noeviction")]
-    WK["quiz-night-worker<br/>Celery + beat"] --> PG
-    WK --> KV
+    W -. "звіти й прибирання<br/>(inline, без воркера)" .-> W
 ```
 
 > Перевірено з документацією Render станом на грудень 2026 року. Значення планів, регіону й версії Postgres звірено з типами офіційного клієнта API Render.
@@ -25,16 +24,16 @@ flowchart LR
 
 | Обмеження Render | Що це означає для квізу |
 |---|---|
-| Free-вебсервіс засинає після **15 хв** без запитів і прокидається приблизно за хвилину | Під час гри клієнти пінгують кожні 15 с, тож сервер не засне. **За 5 хвилин до гри відкрий `https://<сервіс>/health`** |
+| Free-вебсервіс засинає після **15 хв** без запитів і прокидається приблизно за хвилину | Під час гри клієнти пінгують кожні 15 с, тож сервер не засне. **За 5 хвилин до гри розбуди сайт:** `.\.venv\Scripts\python.exe scripts\wake.py --api https://<сервіс>.onrender.com` |
 | Одна безкоштовна Postgres і одна безкоштовна Key Value на workspace; безкоштовна Postgres зникає через **30 днів** | Для демо — норм. Для регулярних ігор змінюй `plan` у `render.yaml` на платний |
 | Free Key Value не зберігає дані при перезапуску | Гра продовжиться: сервер відтворить її з Postgres на наступній дії будь-кого з гравців |
 | Pre-deploy command лише на платних сервісах | Міграції запускаються при старті (`RUN_MIGRATIONS=1`, `backend/start.sh`). Перед ними `start.sh` перевіряє змінні й зупиняє старт, якщо щось не так |
-| Воркер не має безкоштовного плану | Без воркера гра працює, CSV будується на запит; не працює лише прибирання старих ігор. Не потрібен — видали блок `quiz-night-worker` з `render.yaml` |
+| Воркер не має безкоштовного плану | Його блок у `render.yaml` закоментовано; вебсервіс сам будує звіт після гри й раз на годину прибирає старі ігри (`BACKGROUND_TASKS=inline`) |
 
 ## 1. Blueprint
 
 1. Render → **New** → **Blueprint** → обери репозиторій → гілка `main`.
-2. Render покаже 4 ресурси з `render.yaml` і спитає **`ADMIN_URL`** — шлях адмінки, наприклад `editor-7f3k/`.
+2. Render покаже 3 ресурси з `render.yaml` (воркер закоментовано) і спитає **`ADMIN_URL`** — шлях адмінки, наприклад `editor-7f3k/`.
 3. **Apply**. За 5–10 хв усе стане *Available* / *Live*.
 
 У логах `quiz-night` мають бути рядки:
@@ -59,7 +58,7 @@ Applying database migrations...
 
 ## 3. Власний домен (необовʼязково)
 
-Render → `quiz-night` → **Settings** → **Custom Domains**. Тоді в **Environment** задай `ALLOWED_HOSTS` = `quiz.твій-домен.com,<сервіс>.onrender.com` і `FRONTEND_ORIGIN` = `https://quiz.твій-домен.com` (без домену ці дві змінні не потрібні: застосунок бере адресу з `RENDER_EXTERNAL_HOSTNAME`).
+DNS-записи, HTTPS і змінні — у [`DEPLOY_CHECKLIST.md`](DEPLOY_CHECKLIST.md#свій-домен-на-render).
 
 ## 4. Демо-дані
 

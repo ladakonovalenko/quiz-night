@@ -82,6 +82,7 @@ jobs:
             -e METRICS_TOKEN="$(openssl rand -hex 24)" \
             -e DATABASE_URL=postgresql://quiz:ci-only@db:5432/quiz \
             -e REDIS_URL=redis://kv:6379 -e STATE_STORE=redis -e RUN_MIGRATIONS=1 \
+            -e BACKGROUND_TASKS=inline \
             -e TRUSTED_PROXY_HOPS=1 -e LOG_FORMAT=json -e DB_POOL_SIZE=5 \
             -e ALLOWED_HOSTS=localhost -e FRONTEND_ORIGIN=https://localhost:10000 \
             quiz-night:ci

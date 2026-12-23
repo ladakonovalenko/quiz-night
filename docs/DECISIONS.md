@@ -671,3 +671,11 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Chosen.** `start.sh` runs `python -m common.env_check` before migrating: every problem is listed by name (never a value) and the start fails, so Render keeps the running version. `scripts/check_env.py --blueprint render.yaml` checks the Blueprint in CI: every needed variable declared, no typos, no literal secrets, `/ready`, migrations, `noeviction`. Settings errors no longer append their input (`hide_input_in_errors`): pydantic used to print the tail of the settings, part of a secret, into the logs.
 
 **Alternatives.** Rely on the settings failing inside Django (one problem per deploy, after migrations started, and with part of the input in the message).
+
+## D-71 · Without a worker the web process does the background work (BACKGROUND_TASKS=inline)
+
+**Chosen.** Render's free plan has no background worker. With `BACKGROUND_TASKS=inline` the report is built in the web process right after the transaction that finished the game commits (a failure is logged; the download still builds it on demand), and the clean-up of stale games runs in an asyncio loop inside the web process every `CLEANUP_INTERVAL_SECONDS`. With several instances only one runs each interval: a Redis `SET NX EX` lock that frees shortly before the next one. `render.yaml` uses inline; the worker block is commented with how to turn it on, and a test uncomments it and checks the result. `celery` (the default) is unchanged.
+
+**Alternatives.** A paid worker (≈ the price of a small instance, for one hourly job and a CSV per game); Render cron jobs (also no free plan, and a separate service to keep in sync); no clean-up (abandoned lobbies stay "in progress" forever).
+
+**Switch-over on free plans.** One free Postgres and one free Key Value per workspace: plan A deletes the old ones after the backup and imports from the dump (`predeploy.ps1 -Import -Dump`), with rollback by restoring the dump into a new database (`predeploy.ps1 -Restore`); plan B keeps the old database and imports from it directly. `docs/DEPLOY_CHECKLIST.md`.

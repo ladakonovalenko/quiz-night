@@ -138,6 +138,7 @@ if ($dockerOk) {
                 '-e', 'DATABASE_URL=postgresql://quiz:verify-only@qn-verify-db:5432/quiz',
                 '-e', 'REDIS_URL=redis://qn-verify-kv:6379', '-e', 'STATE_STORE=redis',
                 '-e', 'RUN_MIGRATIONS=1', '-e', 'TRUSTED_PROXY_HOPS=1', '-e', 'LOG_FORMAT=json',
+                '-e', 'BACKGROUND_TASKS=inline',
                 '-e', 'ALLOWED_HOSTS=localhost', '-e', 'FRONTEND_ORIGIN=https://localhost:18080',
                 'quiz-night:local')
             Wait-Http 'http://localhost:18080/ready' 120
