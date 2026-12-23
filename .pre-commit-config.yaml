@@ -1,10 +1,20 @@
-# pre-commit install   (once)  ->  ruff runs on every `git commit`.
+# pre-commit install   (once)  ->  these run on every `git commit`, the same tools as CI.
 repos:
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.8
+    rev: v0.17.8   # = ruff in backend/requirements-dev.txt
     hooks:
       - id: ruff
-        files: ^backend/
-        args: [--fix]
+        files: ^(backend|scripts|loadtest)/
+        args: [--fix, --config, backend/pyproject.toml]
       - id: ruff-format
-        files: ^backend/
+        files: ^(backend|scripts|loadtest)/
+        args: [--config, backend/pyproject.toml]
+  - repo: local
+    hooks:
+      # Uses the frontend's own oxlint (npm ci in frontend/ first).
+      - id: frontend-lint
+        name: frontend lint (oxlint)
+        entry: npm --prefix frontend run lint
+        language: system
+        files: ^frontend/(src|e2e)/
+        pass_filenames: false

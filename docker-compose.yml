@@ -36,6 +36,12 @@ services:
       # Mount the source so --reload picks up edits without rebuilding.
       - ./backend:/app
     depends_on: *depends
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
 
   # Celery: background tasks (report after a game; hourly cleanup of stale games).
   worker:
