@@ -27,6 +27,31 @@ services:
       redis:
         condition: service_healthy
 
+  # Django backend (migration in progress). Start it instead of `api`:
+  #   docker compose --profile django up web postgres redis
+  # Same port 8000, so the frontend needs no changes. Replaces `api` in stage 10.
+  web:
+    profiles: ["django"]
+    build: ./backend_dj
+    command: sh -c "python manage.py migrate --noinput && uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --reload"
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.dev
+      DATABASE_URL: postgresql://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:-quiz}@postgres:5432/${POSTGRES_DB:-quiz}
+      REDIS_URL: redis://redis:6379/0
+      STATE_STORE: ${STATE_STORE:-redis}
+    volumes:
+      - ./backend_dj:/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
   postgres:
     image: postgres:16-alpine
     environment:
