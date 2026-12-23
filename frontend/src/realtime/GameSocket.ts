@@ -14,6 +14,10 @@ export interface GameSocketOptions {
   createSocket?: (url: string) => WebSocket
   now?: () => number
   pingIntervalMs?: number
+  /** No pong within this time = the connection is dead even if the socket still says open. */
+  pongTimeoutMs?: number
+  /** Where to listen for the browser's online/offline events (null in tests that don't need it). */
+  network?: Pick<Window, 'addEventListener' | 'removeEventListener'> | null
   /** Client-side send limit; keep it below the server's 5 messages/second. */
   maxMessagesPerSecond?: number
 }
@@ -35,11 +39,19 @@ export class GameSocket {
   private tokensAt = 0
   private queue: string[] = []
   private flushTimer: ReturnType<typeof setTimeout> | null = null
-  private readonly options: Required<Omit<GameSocketOptions, 'createSocket'>> &
-    Pick<GameSocketOptions, 'createSocket'>
+  private pongTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly options: Required<Omit<GameSocketOptions, 'createSocket' | 'network'>> &
+    Pick<GameSocketOptions, 'createSocket' | 'network'>
 
   constructor(options: GameSocketOptions) {
-    this.options = { now: Date.now, pingIntervalMs: 15_000, maxMessagesPerSecond: 4, ...options }
+    this.options = {
+      now: Date.now,
+      pingIntervalMs: 15_000,
+      pongTimeoutMs: 5_000,
+      maxMessagesPerSecond: 4,
+      network: typeof window === 'undefined' ? null : window,
+      ...options,
+    }
     this.tokens = this.options.maxMessagesPerSecond
     this.tokensAt = this.options.now()
   }
@@ -51,11 +63,15 @@ export class GameSocket {
 
   connect(): void {
     this.stopped = false
+    this.options.network?.addEventListener('offline', this.onOffline)
+    this.options.network?.addEventListener('online', this.onOnline)
     this.open()
   }
 
   close(): void {
     this.stopped = true
+    this.options.network?.removeEventListener('offline', this.onOffline)
+    this.options.network?.removeEventListener('online', this.onOnline)
     this.clearTimers()
     this.socket?.close(1000, 'client closed')
     this.socket = null
@@ -118,28 +134,55 @@ export class GameSocket {
       if (message.type !== 'pong') this.options.onMessage(message)
     }
 
-    socket.onclose = (event: CloseEvent) => {
-      this.clearTimers()
-      if (this.socket !== socket || this.stopped) return
-      this.socket = null
+    socket.onclose = (event: CloseEvent) => this.closed(socket, event.code, event.reason)
+  }
 
-      const kind = classifyClose(event.code)
+  private closed(socket: WebSocket, code: number, reason: string): void {
+    this.clearTimers()
+    if (this.socket !== socket || this.stopped) return
+    this.socket = null
+
+    const kind = classifyClose(code)
       if (kind !== 'retry') {
         this.stopped = true
         this.options.onStatus('closed')
-        this.options.onFatal(kind, event.code, event.reason)
-        return
-      }
-      const delay = backoffDelay(this.attempt)
-      this.attempt += 1
-      this.options.onStatus('reconnecting')
-      this.retryTimer = setTimeout(() => this.open(), delay)
+      this.options.onFatal(kind, code, reason)
+      return
     }
+    const delay = backoffDelay(this.attempt)
+    this.attempt += 1
+    this.options.onStatus('reconnecting')
+    this.retryTimer = setTimeout(() => this.open(), delay)
+  }
+
+  /**
+   * A dropped Wi-Fi often closes nothing: the socket stays "open" and messages vanish.
+   * Give it up right away (as if it had closed with 1006) and reconnect.
+   */
+  private drop(): void {
+    const socket = this.socket
+    if (!socket) return
+    socket.onclose = null
+    socket.onmessage = null
+    socket.close()
+    this.closed(socket, 1006, 'connection lost')
+  }
+
+  private readonly onOffline = (): void => this.drop()
+
+  /** Back online: don't wait for the backoff timer. */
+  private readonly onOnline = (): void => {
+    if (this.stopped || this.socket || this.retryTimer === null) return
+    clearTimeout(this.retryTimer)
+    this.retryTimer = null
+    this.open()
   }
 
   private ping(): void {
     this.pingSentAt = this.options.now()
-    this.send('ping')
+    if (!this.send('ping')) return
+    if (this.pongTimer) clearTimeout(this.pongTimer)
+    this.pongTimer = setTimeout(() => this.drop(), this.options.pongTimeoutMs)
   }
 
   private trackClock(message: ServerMessage): void {
@@ -148,6 +191,8 @@ export class GameSocket {
       const sample = sampleFromPing(this.pingSentAt, receivedAt, message.payload.server_now)
       this.samples = addSample(this.samples, sample)
       this.pingSentAt = null
+      if (this.pongTimer) clearTimeout(this.pongTimer)
+      this.pongTimer = null
     } else if (message.type === 'snapshot' || message.type === 'question_started') {
       // Rough sample until the first pong arrives.
       const sample = sampleFromMessage(receivedAt, message.payload.server_now)
@@ -159,6 +204,8 @@ export class GameSocket {
     if (this.pingTimer) clearInterval(this.pingTimer)
     if (this.retryTimer) clearTimeout(this.retryTimer)
     if (this.flushTimer) clearTimeout(this.flushTimer)
+    if (this.pongTimer) clearTimeout(this.pongTimer)
+    this.pongTimer = null
     this.pingTimer = null
     this.retryTimer = null
     this.flushTimer = null

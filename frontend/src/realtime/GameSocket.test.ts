@@ -43,7 +43,7 @@ class FakeSocket {
   }
 }
 
-function makeSocket(now = () => Date.now()) {
+function makeSocket(now = () => Date.now(), network: EventTarget | null = null) {
   const statuses: ConnectionStatus[] = []
   const messages: ServerMessage[] = []
   const fatal: { kind: string; code: number }[] = []
@@ -54,6 +54,7 @@ function makeSocket(now = () => Date.now()) {
     onFatal: (kind, code) => fatal.push({ kind, code }),
     createSocket: (url) => new FakeSocket(url) as unknown as WebSocket,
     now,
+    network,
   })
   return { socket, statuses, messages, fatal }
 }
@@ -195,5 +196,60 @@ describe('GameSocket outgoing throttle', () => {
     first.serverCloses(1006)
     vi.advanceTimersByTime(10_000)
     expect(first.sent.length).toBe(sentBeforeDrop) // nothing replayed into a dead socket
+  })
+})
+
+describe('GameSocket: a connection that dies silently', () => {
+  it('gives up a socket that does not answer the ping and reconnects', () => {
+    const { socket, statuses } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+    const first = latest()
+
+    vi.advanceTimersByTime(4_999)
+    expect(FakeSocket.instances).toHaveLength(1)
+    vi.advanceTimersByTime(1) // 5 s without a pong
+    expect(first.readyState).toBe(3)
+    expect(statuses.at(-1)).toBe('reconnecting')
+
+    vi.advanceTimersByTime(1_000) // first backoff step
+    expect(FakeSocket.instances).toHaveLength(2)
+    socket.close()
+  })
+
+  it('keeps a socket that answers', () => {
+    const { socket } = makeSocket()
+    socket.connect()
+    latest().serverOpens()
+    latest().serverSends({ type: 'pong', payload: { server_now: Date.now() } })
+    vi.advanceTimersByTime(14_000)
+    expect(FakeSocket.instances).toHaveLength(1)
+    socket.close()
+  })
+
+  it('drops at once when the browser goes offline and retries at once when it is back', () => {
+    const window = new EventTarget()
+    const { socket, statuses } = makeSocket(undefined, window)
+    socket.connect()
+    latest().serverOpens()
+
+    window.dispatchEvent(new Event('offline'))
+    expect(statuses.at(-1)).toBe('reconnecting')
+    expect(FakeSocket.instances).toHaveLength(1) // waiting for the backoff timer
+
+    window.dispatchEvent(new Event('online'))
+    expect(FakeSocket.instances).toHaveLength(2) // no wait
+    socket.close()
+  })
+
+  it('stops listening to the network after close()', () => {
+    const window = new EventTarget()
+    const { socket } = makeSocket(undefined, window)
+    socket.connect()
+    latest().serverOpens()
+    socket.close()
+    window.dispatchEvent(new Event('offline'))
+    window.dispatchEvent(new Event('online'))
+    expect(FakeSocket.instances).toHaveLength(1)
   })
 })
