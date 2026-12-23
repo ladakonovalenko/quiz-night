@@ -270,3 +270,52 @@ team list instead (WCAG 2.1.1). Found by the audit, not by the earlier tests, wh
 
 **Not solved in code:** the CPU of the free instance (A-03) and the database plan (A-02) are hosting decisions.
 
+
+---
+
+# Migration to Django (December 2026)
+
+Goal: the same behaviour on Django + DRF + Channels (+ Celery), as a learning project.
+The parity contract is `docs/FEATURE_INVENTORY.md`; the FastAPI version stays in the tag `fastapi-final`.
+
+## D-19 · A new folder `backend_dj/` during the migration, `backend/` in the end
+
+**Chosen.** The Django backend grows in `backend_dj/` next to the FastAPI `backend/`; stage 10 deletes the old code and renames the folder to `backend/` (deploy configs and docs keep the old path).
+
+**Alternatives.** Rewrite inside `backend/` (two frameworks, two `tests/` and two dependency sets in one folder until the end); a separate repository (loses the shared history the tag points to).
+
+**Why.** Both versions stay runnable side by side, so every stage can be compared with the old server; CI runs both until the switch.
+
+## D-20 · Ruff for linting and formatting, no separate Black
+
+**Chosen.** `ruff check` + `ruff format` in CI and in pre-commit.
+
+**Alternatives.** Black + ruff (the brief says "ruff/black").
+
+**Why.** `ruff format` is a Black-compatible formatter (same output for practically all code), already used by the project, one tool instead of two, ~100× faster.
+
+## D-21 · One typed settings object; Django settings are built from it
+
+**Chosen.** `common/app_settings.py` (pydantic-settings, the same fields as the FastAPI `Settings`) reads env and `.env`; `config/settings/base.py` builds `DATABASES`, `SIMPLE_JWT`, CORS from it; `dev`, `test`, `prod` modules only change what differs. `prod` refuses to start with default or short `JWT_SECRET` / `DJANGO_SECRET_KEY`.
+
+**Alternatives.** `django-environ` and plain `os.environ` reads in `settings.py`.
+
+**Why.** Same variable names and validation as before (parity of `.env.example`), typed access in code, and the validation rules are already tested.
+
+New variables: `DJANGO_SECRET_KEY` (Django's own signing key, separate from the JWT secret), `ALLOWED_HOSTS`, `DJANGO_SETTINGS_MODULE`.
+
+## D-22 · An ASGI wrapper with a per-app Runtime
+
+**Chosen.** `realtime/app.py` `create_app(settings)` returns an ASGI app: Channels `ProtocolTypeRouter` (HTTP → Django, WebSocket → consumers) wrapped by a small class that answers ASGI `lifespan` and puts a `Runtime` (settings + game hub + limiters) into every scope. Views and consumers read it with `runtime_of(...)`.
+
+**Alternatives.** Globals created at import time (module-level hub), Django settings for everything.
+
+**Why.** Django settings are global per process, but the tests start two "server instances" with different limits in one process (that is how scaling and restarts are tested). Lifespan gives the hub a clean start and stop (timers, Redis connections). The old test suite talks to the app through Starlette's `TestClient`, which works with any ASGI app, so the same tests can run against Django.
+
+## D-23 · Test database by pytest-django
+
+**Chosen.** pytest-django creates `test_<name>` from `DATABASE_URL`, runs the Django migrations once per session and drops it at the end.
+
+**Alternatives.** The old custom fixture (fixed `quiz_test` database, refuses names without `_test`).
+
+**Why.** The standard Django way; it never touches the real database by construction, so the old safety rule is no longer needed.
