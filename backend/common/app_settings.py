@@ -10,7 +10,7 @@ from functools import lru_cache
 from typing import Literal, Self
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_JWT_SECRET = "change-me-in-production"
@@ -133,6 +133,12 @@ class AppSettings(BaseSettings):
     @property
     def allowed_host_list(self) -> list[str]:
         return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @field_validator("cookie_secure", mode="before")
+    @classmethod
+    def empty_means_automatic(cls, value: object) -> object:
+        # COOKIE_SECURE= (empty, as in .env.example) = decide by APP_ENV.
+        return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
     def check_production_secrets(self) -> Self:
