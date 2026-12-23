@@ -188,3 +188,17 @@ def test_celery_uses_redis_and_schedules_the_cleanup() -> None:
     assert app.conf.task_acks_late is True and app.conf.task_time_limit == 120
     entry = app.conf.beat_schedule["finish-stale-games"]
     assert entry["task"] == tasks.finish_stale_games.name and entry["schedule"] == 3600.0
+
+
+def test_report_cells_cannot_become_spreadsheet_formulas() -> None:
+    """CSV/formula injection (audit S-02): a team name or answer starting with = + - @
+    would run as a formula when the host opens the file in Excel or Google Sheets."""
+    game = finished_game()
+    Team.objects.filter(name="Сови").update(name='=HYPERLINK("http://x","win")')
+    Answer.objects.filter(game=game).update(raw_text="+SUM(1,2)")
+    tasks.build_game_report.delay(game.id)
+    table = rows(GameReport.objects.get(game=game).content)
+    cells = [cell for row in table for cell in row]
+    assert "'=HYPERLINK(\"http://x\",\"win\")" in cells
+    assert "'+SUM(1,2)" in cells
+    assert not [c for c in cells if c[:1] in ("=", "+", "-", "@", "\t", "\r")]

@@ -2,15 +2,39 @@
 
 One row per team in leaderboard order: place, team, score, then for every question the
 team's answer and the points it got. UTF-8 with a BOM, so Excel shows Cyrillic correctly.
+
+Team names and answers come from players. A cell starting with = + - @ (or a tab or
+carriage return) would run as a formula in Excel or Google Sheets (CSV injection, OWASP
+A03): such cells get a leading apostrophe, which spreadsheets show as plain text.
 """
 
 import csv
 import io
+from collections.abc import Iterable
+from typing import Any
 
 from games.engine.scoring import leaderboard_now
 from games.models import Game
 from quizzes.models import Question
 from realtime.state_loader import build_state
+
+FORMULA_STARTS = ("=", "+", "-", "@", "\t", "\r")
+
+
+def neutralize(cell: Any) -> Any:
+    if isinstance(cell, str) and cell.startswith(FORMULA_STARTS):
+        return "'" + cell
+    return cell
+
+
+class SafeWriter:
+    """csv.writer that neutralizes formula-like text cells."""
+
+    def __init__(self, out: io.StringIO) -> None:
+        self._writer = csv.writer(out)
+
+    def writerow(self, row: Iterable[Any]) -> None:
+        self._writer.writerow([neutralize(cell) for cell in row])
 
 
 def game_csv(game: Game) -> str:
@@ -22,7 +46,7 @@ def game_csv(game: Game) -> str:
     questions = state.questions
     out = io.StringIO()
     out.write("\ufeff")
-    writer = csv.writer(out)
+    writer = SafeWriter(out)
     header = ["place", "team", "score"]
     for number in range(1, len(questions) + 1):
         header += [f"Q{number} answer", f"Q{number} points"]
@@ -44,7 +68,7 @@ def game_csv(game: Game) -> str:
 def _teams_only_csv(game: Game) -> str:
     out = io.StringIO()
     out.write("\ufeff")
-    writer = csv.writer(out)
+    writer = SafeWriter(out)
     writer.writerow(["place", "team", "score"])
     for team in game.teams.order_by("joined_at", "id"):
         writer.writerow(["", team.name, 0])
