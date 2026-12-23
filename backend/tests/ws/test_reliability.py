@@ -199,7 +199,7 @@ def test_game_survives_redis_losing_its_data_mid_question(
             review = receive_until(host, "review_ready")
             assert [len(g["team_ids"]) for g in review["groups"]] == [2]  # both answers survived
             send(host, "host:judge", {"group_id": review["groups"][0]["id"], "is_correct": True})
-            receive_until(host, "review_ready")
+            receive_until(host, "review_groups_updated")
             send(host, "host:reveal_answer")
             assert receive_until(cats, "answer_revealed")["your_score"] == 1
             assert receive_until(screen, "answer_revealed")["correct_count"] == 2

@@ -129,13 +129,13 @@ def test_demo_quiz_plays_from_lobby_to_podium(tc: TestClient, clock: FakeClock) 
             assert likely(a_id), q["correct_answer"]
             assert likely(b_id) is b_right, b_text
 
-            # Every verdict sends the host an updated review: read it, so the next
+            # Every verdict sends the host the groups it touched: read them, so the next
             # question's review is not confused with this one.
             send(host, "host:judge", {"team_ids": [a_id], "is_correct": True})
-            receive_until(host, "review_ready")
+            receive_until(host, "review_groups_updated")
             send(host, "host:judge", {"team_ids": [b_id], "is_correct": b_right})
-            judged = receive_until(host, "review_ready")["groups"]
-            assert all(g["verdict"] is not None for g in judged)
+            judged = receive_until(host, "review_groups_updated")["groups"]
+            assert judged and all(g["verdict"] != "pending" for g in judged)
             send(host, "host:reveal_answer")
             assert receive_until(a, "answer_revealed")["correct_answer"] == q["correct_answer"]
             receive_until(b, "answer_revealed")

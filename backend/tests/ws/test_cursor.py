@@ -101,9 +101,9 @@ def test_postgres_can_rebuild_the_game_after_every_command(
         check("open_review (groups)")
 
         send(host, "host:judge", {"group_id": group_id, "is_correct": True})
-        receive_until(host, "review_ready")
+        receive_until(host, "review_groups_updated")
         send(host, "host:judge", {"team_ids": [owls], "is_correct": False})  # overrule one
-        receive_until(host, "review_ready")
+        receive_until(host, "review_groups_updated")
         check("judge")
 
         send(host, "host:reveal_answer")

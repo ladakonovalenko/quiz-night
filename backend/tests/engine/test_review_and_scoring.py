@@ -1,5 +1,7 @@
 """Review (groups and judging), reveal, points, leaderboard, finish, late teams."""
 
+import json
+
 import pytest
 
 from games.engine import commands as c
@@ -69,6 +71,48 @@ def test_judging_again_overrides_the_verdict() -> None:
 
     assert game.state.answers[11][TEAM_A].is_correct is False
     assert game.state.answers[11][TEAM_A].points_awarded == 0
+
+
+# ---------- review deltas (N-02) ----------
+
+
+def test_a_verdict_sends_only_the_group_it_touched() -> None:
+    game = closed_with({TEAM_A: "Франко", TEAM_B: "франко", TEAM_C: "Шевченко"})
+    game.send(c.OpenReview())
+    franko, shevchenko = game.state.groups
+
+    result = game.send(c.Judge(is_correct=True, group_id=franko.id))
+
+    (message,) = result.messages
+    assert message.type == "review_groups_updated"
+    assert {r.value for r in message.audience.roles} == {"host"}
+    assert message.payload["question_id"] == 11
+    assert [g["id"] for g in message.payload["groups"]] == [franko.id]
+    assert message.payload["groups"][0]["verdict"] == "correct"
+    assert shevchenko.id not in {g["id"] for g in message.payload["groups"]}
+
+
+def test_a_verdict_on_teams_from_two_groups_sends_both() -> None:
+    game = closed_with({TEAM_A: "Франко", TEAM_B: "Шевченко", TEAM_C: "Леся"})
+    game.send(c.OpenReview())
+    ids = {tid: g.id for g in game.state.groups for tid in g.team_ids}
+
+    result = game.send(c.Judge(is_correct=False, team_ids=(TEAM_A, TEAM_B)))
+
+    sent = [g["id"] for g in result.messages[0].payload["groups"]]
+    assert sorted(sent) == sorted([ids[TEAM_A], ids[TEAM_B]])
+    assert ids[TEAM_C] not in sent
+
+
+def test_the_delta_is_smaller_than_the_full_review() -> None:
+    teams = {TEAM_A: "Франко", TEAM_B: "Шевченко", TEAM_C: "Леся Українка"}
+    game = closed_with(teams)
+    full = game.send(c.OpenReview()).messages[0].payload
+    first = game.state.groups[0]
+
+    delta = game.send(c.Judge(is_correct=True, group_id=first.id)).messages[0].payload
+
+    assert len(json.dumps(delta)) < len(json.dumps(full))
 
 
 @pytest.mark.parametrize(

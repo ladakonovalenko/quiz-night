@@ -225,6 +225,44 @@ describe('events', () => {
     expect(pendingGroups(state)).toBe(1)
   })
 
+  it('review_groups_updated replaces only the groups it carries (N-02 delta)', () => {
+    const group = {
+      id: 'g1',
+      representative: 'Франко',
+      count: 2,
+      team_ids: [101, 102],
+      variants: [],
+      likely_correct: true,
+      match_score: 100,
+    }
+    let state = send(teamInLobby(), {
+      type: 'review_ready',
+      payload: {
+        question_id: 11,
+        groups: [
+          { ...group, verdict: 'pending' },
+          { ...group, id: 'g2', representative: 'Шевченко', verdict: 'pending' },
+        ],
+      },
+    })
+    state = send(state, {
+      type: 'review_groups_updated',
+      payload: { question_id: 11, groups: [{ ...group, id: 'g2', representative: 'Шевченко', verdict: 'correct' }] },
+    })
+
+    expect(state.groups.map((g) => [g.id, g.verdict])).toEqual([
+      ['g1', 'pending'],
+      ['g2', 'correct'],
+    ])
+    expect(pendingGroups(state)).toBe(1)
+  })
+
+  it('review_groups_updated outside the review (e.g. a late echo) changes nothing', () => {
+    const before = teamInLobby()
+    const after = send(before, { type: 'review_groups_updated', payload: { question_id: 11, groups: [] } })
+    expect(after).toBe(before)
+  })
+
   it('errors are stored and can be dismissed', () => {
     let state = send(teamInLobby(), {
       type: 'error',

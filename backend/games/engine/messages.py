@@ -98,7 +98,8 @@ def group_verdict(state: GameState, group: AnswerGroup) -> str:
     return "mixed"
 
 
-def groups_payload(state: GameState) -> list[dict[str, Any]]:
+def groups_payload(state: GameState, only: frozenset[str] | None = None) -> list[dict[str, Any]]:
+    """Every group, or only the groups whose ids are in `only` (a review delta)."""
     return [
         {
             "id": group.id,
@@ -114,6 +115,7 @@ def groups_payload(state: GameState) -> list[dict[str, Any]]:
             "verdict": group_verdict(state, group),
         }
         for group in state.groups
+        if only is None or group.id in only
     ]
 
 

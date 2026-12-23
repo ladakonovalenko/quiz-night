@@ -73,7 +73,9 @@ def test_full_game_with_two_teams(tc: TestClient, settings: Settings, clock: Fak
         assert group["likely_correct"] is True
 
         send(host, "host:judge", {"group_id": group["id"], "is_correct": True})
-        assert receive_until(host, "review_ready")["groups"][0]["verdict"] == "correct"
+        update = receive_until(host, "review_groups_updated")  # only the judged group
+        assert [g["id"] for g in update["groups"]] == [group["id"]]
+        assert update["groups"][0]["verdict"] == "correct"
 
         send(host, "host:reveal_answer")
         public = receive_until(screen, "answer_revealed")

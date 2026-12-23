@@ -158,6 +158,14 @@ export function applyMessage(state: GameView, message: ServerMessage): GameView 
     case 'review_ready':
       return { ...state, phase: 'review', groups: message.payload.groups }
 
+    case 'review_groups_updated': {
+      // A delta: swap in the groups it carries, keep the others. Outside the review it
+      // is stale (the next snapshot or review_ready has everything), so it is ignored.
+      if (state.phase !== 'review') return state
+      const updated = new Map(message.payload.groups.map((g) => [g.id, g]))
+      return { ...state, groups: state.groups.map((g) => updated.get(g.id) ?? g) }
+    }
+
     case 'answer_revealed': {
       const p = message.payload
       const next: GameView = {
