@@ -3,7 +3,8 @@
 Works through the public REST API, so it seeds a local server and a deployed one alike.
 
     python scripts/seed.py
-    python scripts/seed.py --api https://quiz-api.example.com --email me@example.com  # asks the password
+    python scripts/seed.py --api https://quiz-api.example.com --email me@example.com
+    (without --password, a non-local API asks for the password, hidden)
 
 Run it twice and it reuses the account and skips the quiz if it already exists.
 Requires: httpx (in backend/requirements-dev.txt).
