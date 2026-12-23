@@ -343,7 +343,7 @@ flowchart TD
 | a11y (axe, WCAG 2.1 AA, 8 сторінок у браузері) | **було:** `svg-img-alt` (serious) — QR-код без назви (U-01). **Стало:** 0 порушень |
 | i18n | UA/EN; новий текст для QR додано в обидві мови |
 | PWA | **було:** лише `favicon.svg`. **Стало:** маніфест, іконки 192/512/maskable, `theme-color` (U-02). Service worker — план |
-| Покриття | 60 % рядків, тепер **поріг у CI** (U-04). Зони ведучого (28 %) і екрана (39 %) — найслабші |
+| Покриття | 61 % рядків, тепер **поріг у CI** (U-04). Зони ведучого (28 %) і екрана (39 %) — найслабші |
 | Типи з сервера | U-03 (🟢, план): дані з сервера й `localStorage` приводяться до типів без перевірки |
 
 **Чому QR-код — серйозно для a11y.** Скрінрідер, дійшовши до SVG без назви, мовчить або читає «зображення». Незрячий ведучий не знає, що на екрані QR для команд. `role="img"` + `title` — і читач каже «QR-код: відкриває сторінку приєднання».
@@ -356,15 +356,15 @@ flowchart TD
 
 | Що | Стан |
 |---|---|
-| Бекенд | pytest, покриття 97 %, поріг у CI |
+| Бекенд | pytest: 986 тестів, покриття 97 %, поріг 95 % у CI |
 | Фронтенд | vitest 199 тестів, поріг покриття тепер у CI |
-| E2E | Playwright: повна гра + a11y (6 сценаріїв), стабільні в повторах |
+| E2E | Playwright: повна гра + a11y (6 сценаріїв), 5 прогонів поспіль зелені |
 | Типи | mypy strict для бекенду **і `scripts/`** (P-09) |
 | Лінтери | ruff / oxlint однакові локально, у pre-commit (тепер і фронтенд, Q-02) і в CI |
 | Міграції | `makemigrations --check` у CI; **новий тест:** усі міграції відкочуються до нуля і накатуються знову (Q-01) |
 | Контракт зі старою версією | `scripts/contract_check.py` (ручний запуск, потребує обох версій) |
 
-**Правило «тест, що спершу падає».** Кожне виправлення починалось із тесту, який відтворює проблему і **падає**. Лише потім код. Так ми знаємо, що тест справді перевіряє проблему, а не проходить «завжди». Приклад, де це врятувало: тест для QR-коду пройшов одразу — бо ключ i18n ще не існував і `title` був `undefined`, а перевірка шукала `undefined`. Без «спершу падає» це був би фальшивий зелений тест.
+**Правило «тест, що спершу падає».** Кожне виправлення поведінки починалось із тесту, який відтворює проблему і **падає**. Лише потім код. Так ми знаємо, що тест справді перевіряє проблему, а не проходить «завжди». Приклад, де це врятувало: тест для QR-коду пройшов одразу — бо ключ i18n ще не існував і `title` був `undefined`, а перевірка шукала `undefined`. Без «спершу падає» це був би фальшивий зелений тест.
 
 ---
 
@@ -387,7 +387,7 @@ flowchart TD
 
 ### Пітч на 1 хвилину (англійською)
 
-> Quiz Night is a real-time pub-quiz app: a host runs the game from a laptop, teams answer from their phones, and a projector shows the questions and the leaderboard. I first built it with FastAPI and then migrated it to Django, DRF, Channels and Celery, with React and TypeScript on the front end. After the migration I audited it the way a reviewer would: I ran the old and new versions side by side with a 256-step contract script, reproduced race conditions on two live instances sharing Redis and Postgres, ran security scanners and Django's deploy check, killed Redis and Postgres in the middle of a question, and re-ran the load tests. I found nineteen issues worth fixing, including CSV formula injection, tokens in proxy logs and an unthrottled admin login, and fixed every high and medium one with a test that failed first. The project has about a thousand backend tests at 97 % coverage, Playwright end-to-end and accessibility tests, and it scales horizontally behind nginx.
+> Quiz Night is a real-time pub-quiz app: a host runs the game from a laptop, teams answer from their phones, and a projector shows the questions and the leaderboard. I first built it with FastAPI and then migrated it to Django, DRF, Channels and Celery, with React and TypeScript on the front end. After the migration I audited it the way a reviewer would: I ran the old and new versions side by side with a 256-step contract script, reproduced race conditions on two live instances sharing Redis and Postgres, ran security scanners and Django's deploy check, killed Redis and Postgres in the middle of a question, and re-ran the load tests. I found about twenty issues worth fixing, including CSV formula injection, tokens in proxy logs and an unthrottled admin login, and fixed every high-severity one, and every medium one that didn't need infrastructure I didn't have, each behaviour fix with a test that failed first. The project has about a thousand backend tests at 97 % coverage, Playwright end-to-end and accessibility tests, and it scales horizontally behind nginx.
 
 ### 15 питань і короткі відповіді
 
