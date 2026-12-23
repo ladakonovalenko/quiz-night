@@ -3,12 +3,14 @@ import { describe, expect, it } from 'vitest'
 import type { ServerMessage, Snapshot } from '../realtime/protocol'
 import {
   fromSnapshot,
-  gameReducer,
   initialGameView,
   myStanding,
   pendingGroups,
   type GameView,
 } from './gameReducer'
+import { connectionChanged, errorDismissed, gameSlice, serverMessage } from './gameSlice'
+
+const gameReducer = gameSlice.reducer
 
 const question = {
   id: 11,
@@ -37,7 +39,7 @@ function snapshot(overrides: Partial<Snapshot> = {}): Snapshot {
 }
 
 const send = (state: GameView, message: ServerMessage) =>
-  gameReducer(state, { type: 'server', message })
+  gameReducer(state, serverMessage(message))
 
 const teamInLobby = () => send(initialGameView, { type: 'snapshot', payload: snapshot() })
 
@@ -52,7 +54,7 @@ describe('snapshot', () => {
   })
 
   it('keeps the connection status', () => {
-    const open = gameReducer(initialGameView, { type: 'connection', status: 'open' })
+    const open = gameReducer(initialGameView, connectionChanged('open'))
     expect(send(open, { type: 'snapshot', payload: snapshot() }).connection).toBe('open')
   })
 
@@ -217,7 +219,7 @@ describe('events', () => {
       payload: { code: 'forbidden', message: 'nope' },
     })
     expect(state.lastError?.code).toBe('forbidden')
-    state = gameReducer(state, { type: 'dismissError' })
+    state = gameReducer(state, errorDismissed())
     expect(state.lastError).toBeNull()
   })
 })

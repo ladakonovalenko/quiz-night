@@ -132,6 +132,7 @@ class QuestionSerializer(serializers.ModelSerializer[Question]):
             "points",
             "explanation",
         ]
+        read_only_fields = fields
 
 
 class RoundSerializer(serializers.ModelSerializer[Round]):
@@ -141,6 +142,7 @@ class RoundSerializer(serializers.ModelSerializer[Round]):
     class Meta:
         model = Round
         fields = ["id", "quiz_id", "position", "title", "questions"]
+        read_only_fields = fields
 
 
 class QuizDetailSerializer(serializers.ModelSerializer[Quiz]):
@@ -158,6 +160,7 @@ class QuizDetailSerializer(serializers.ModelSerializer[Quiz]):
             "updated_at",
             "rounds",
         ]
+        read_only_fields = fields
 
 
 class QuizSummarySerializer(serializers.ModelSerializer[Quiz]):
@@ -175,3 +178,4 @@ class QuizSummarySerializer(serializers.ModelSerializer[Quiz]):
             "created_at",
             "updated_at",
         ]
+        read_only_fields = fields

@@ -2,7 +2,7 @@ from rest_framework import serializers
 
 from common import limits
 from common.fields import Strict, StrictInt, StrictText, VisibleName
-from games.models import Game, Team
+from games.models import Game, GameStatus, Team
 
 
 class GameCreateSerializer(Strict):
@@ -25,6 +25,7 @@ class GameSerializer(serializers.ModelSerializer[Game]):
             "started_at",
             "finished_at",
         ]
+        read_only_fields = fields
 
 
 class GameCreatedSerializer(GameSerializer):
@@ -33,6 +34,7 @@ class GameCreatedSerializer(GameSerializer):
 
     class Meta(GameSerializer.Meta):
         fields = [*GameSerializer.Meta.fields, "screen_token"]
+        read_only_fields = fields
 
 
 class ScreenTokenSerializer(serializers.Serializer):
@@ -41,7 +43,7 @@ class ScreenTokenSerializer(serializers.Serializer):
 
 class GamePublicInfoSerializer(serializers.Serializer):
     code = serializers.CharField()
-    status = serializers.CharField()
+    status = serializers.ChoiceField(choices=GameStatus.choices)
     venue_name = serializers.CharField(allow_null=True)
     quiz_title = serializers.CharField()
 
@@ -63,3 +65,4 @@ class TeamSerializer(serializers.ModelSerializer[Team]):
     class Meta:
         model = Team
         fields = ["id", "name", "joined_at"]
+        read_only_fields = fields

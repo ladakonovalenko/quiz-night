@@ -94,6 +94,9 @@ SPECTACULAR_SETTINGS = {
     "(/ws/games/{code}), see docs/FEATURE_INVENTORY.md.",
     "VERSION": "0.2.0",
     "SERVE_INCLUDE_SCHEMA": False,
+    # Separate request and response components: the frontend types come from this schema
+    # (docs/openapi.yaml -> frontend/src/api/generated.ts).
+    "COMPONENT_SPLIT_REQUEST": True,
 }
 
 # Host JWTs: the same claims as the FastAPI version ({"sub", "type": "host", "iat", "exp"}).
