@@ -1,109 +1,79 @@
-# Local development: API + Postgres + Redis.
+# Local development: Django API + Celery + Postgres + Redis.
 # The frontend runs separately:  cd frontend; npm run dev
+#
+#   docker compose up --build                         # API on http://localhost:8000
+#   docker compose --profile scaling up --build       # + two instances behind nginx on :8080
+#
+# Production is docker-compose.prod.yml (docs/DEPLOY_VPS.md).
 name: quiz-night
+
+x-dev-env: &dev-env
+  DJANGO_SETTINGS_MODULE: config.settings.dev
+  # Inside the compose network services reach each other by service name.
+  DATABASE_URL: postgresql://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:-quiz}@postgres:5432/${POSTGRES_DB:-quiz}
+  REDIS_URL: redis://redis:6379/0
+  # Redis keeps live games across API restarts (README: "Why Redis").
+  STATE_STORE: ${STATE_STORE:-redis}
+
+x-depends: &depends
+  postgres:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
 
 services:
   api:
     build: ./backend
     # Apply pending migrations, then start the API with auto-reload.
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
-    ports:
-      - "8000:8000"
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      # Inside the compose network services reach each other by service name.
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:-quiz}@postgres:5432/${POSTGRES_DB:-quiz}
-      REDIS_URL: redis://redis:6379/0
-      # Redis keeps live games across API restarts (see README: "Why Redis").
-      STATE_STORE: ${STATE_STORE:-redis}
-    volumes:
-      # Mount the source so --reload picks up edits without rebuilding.
-      - ./backend:/app
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-
-  # Django backend (migration in progress). Start it instead of `api`:
-  #   docker compose --profile django up web postgres redis
-  # Same port 8000, so the frontend needs no changes. Replaces `api` in stage 10.
-  web:
-    profiles: ["django"]
-    build: ./backend_dj
     command: sh -c "python manage.py migrate --noinput && uvicorn config.asgi:application --host 0.0.0.0 --port 8000 --reload"
     ports:
       - "8000:8000"
     env_file:
       - path: .env
         required: false
-    environment:
-      DJANGO_SETTINGS_MODULE: config.settings.dev
-      DATABASE_URL: postgresql://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:-quiz}@postgres:5432/${POSTGRES_DB:-quiz}
-      REDIS_URL: redis://redis:6379/0
-      STATE_STORE: ${STATE_STORE:-redis}
+    environment: *dev-env
     volumes:
-      - ./backend_dj:/app
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      # Mount the source so --reload picks up edits without rebuilding.
+      - ./backend:/app
+    depends_on: *depends
 
   # Celery: background tasks (report after a game; hourly cleanup of stale games).
   worker:
-    profiles: ["django", "scaling"]
-    build: ./backend_dj
+    build: ./backend
     command: celery -A config worker -Q quiz --loglevel=info --concurrency=2
     env_file:
       - path: .env
         required: false
-    environment: &celery-env
-      DJANGO_SETTINGS_MODULE: config.settings.dev
-      DATABASE_URL: postgresql://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:-quiz}@postgres:5432/${POSTGRES_DB:-quiz}
-      REDIS_URL: redis://redis:6379/0
-      STATE_STORE: ${STATE_STORE:-redis}
-    depends_on: &celery-deps
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    environment: *dev-env
+    volumes:
+      - ./backend:/app
+    depends_on: *depends
 
   beat:
-    profiles: ["django", "scaling"]
-    build: ./backend_dj
+    build: ./backend
     # Only ONE beat may run, or periodic tasks are queued twice (they are idempotent anyway).
     command: celery -A config beat --loglevel=info --schedule /tmp/celerybeat-schedule
     env_file:
       - path: .env
         required: false
-    environment: *celery-env
-    depends_on: *celery-deps
+    environment: *dev-env
+    depends_on: *depends
 
   # Two instances behind nginx: the scaling demo (docs/SCALING.md).
-  #   docker compose --profile scaling up --build
   # API on http://localhost:8080 (round-robin over web1 and web2).
   web1: &scaled-web
     profiles: ["scaling"]
-    build: ./backend_dj
+    build: ./backend
     command: sh -c "python manage.py migrate --noinput && uvicorn config.asgi:application --host 0.0.0.0 --port 8000"
     env_file:
       - path: .env
         required: false
     environment: &scaled-env
-      DJANGO_SETTINGS_MODULE: config.settings.dev
-      DATABASE_URL: postgresql://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:-quiz}@postgres:5432/${POSTGRES_DB:-quiz}
-      REDIS_URL: redis://redis:6379/0
+      <<: *dev-env
       STATE_STORE: redis
       TRUSTED_PROXY_HOPS: "1"
       INSTANCE_NAME: web1
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+    depends_on: *depends
 
   web2:
     <<: *scaled-web

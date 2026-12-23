@@ -3,15 +3,14 @@
 import asyncio
 
 import pytest
+from django.db import connection, transaction
 from httpx import AsyncClient
-from sqlalchemy import select, update
-from sqlalchemy import text as sql_text
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import limits
-from app.models import Answer, Game, GameStatus, Team
-from app.security import tokens_match
-from app.services import game_service
+from common import limits
+from common.security import tokens_match
+from games import services as game_service
+from games.models import Answer, Game, GameStatus, Team
+from tests.conftest import orm
 from tests.factories import (
     add_question,
     add_round,
@@ -52,7 +51,7 @@ def test_normalize_game_code(raw: str, expected: str | None) -> None:
 # ---------- creating games ----------
 
 
-async def test_create_game(client: AsyncClient, host_headers: dict, db: AsyncSession) -> None:
+async def test_create_game(client: AsyncClient, host_headers: dict) -> None:
     quiz = await create_ready_quiz(client, host_headers)
 
     response = await client.post(
@@ -67,7 +66,7 @@ async def test_create_game(client: AsyncClient, host_headers: dict, db: AsyncSes
     assert game["venue_name"] == "Кав'ярня «Львівська»"
     assert game_service.normalize_game_code(game["code"]) == game["code"]
     # Only the hash is stored, and it matches the token we got once.
-    stored = await db.scalar(select(Game.screen_token_hash).where(Game.id == game["id"]))
+    stored = await orm(lambda: Game.objects.get(id=game["id"]).screen_token_hash)
     assert stored is not None
     assert stored != game["screen_token"]
     assert tokens_match(game["screen_token"], stored)
@@ -118,11 +117,10 @@ async def test_code_generation_gives_up_after_too_many_collisions(
 
 
 async def test_code_can_be_reused_after_game_finished(
-    client: AsyncClient, host_headers: dict, db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, host_headers: dict, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     first = await create_game(client, host_headers)
-    await db.execute(update(Game).where(Game.id == first["id"]).values(status=GameStatus.FINISHED))
-    await db.commit()
+    await orm(lambda: Game.objects.filter(id=first["id"]).update(status=GameStatus.FINISHED))
     monkeypatch.setattr(game_service, "generate_game_code", lambda: first["code"])
 
     second = await create_game(client, host_headers, first["quiz_id"])
@@ -131,16 +129,14 @@ async def test_code_can_be_reused_after_game_finished(
     assert second["id"] != first["id"]
 
 
-async def test_rotate_screen_token(
-    client: AsyncClient, host_headers: dict, db: AsyncSession
-) -> None:
+async def test_rotate_screen_token(client: AsyncClient, host_headers: dict) -> None:
     game = await create_game(client, host_headers)
 
     response = await client.post(f"/games/{game['id']}/screen-token", headers=host_headers)
 
     assert response.status_code == 200
     new_token = response.json()["screen_token"]
-    stored = await db.scalar(select(Game.screen_token_hash).where(Game.id == game["id"]))
+    stored = await orm(lambda: Game.objects.get(id=game["id"]).screen_token_hash)
     assert stored is not None
     assert tokens_match(new_token, stored)
     assert not tokens_match(game["screen_token"], stored)  # the old link is dead
@@ -156,7 +152,7 @@ async def test_quiz_with_games_cannot_be_deleted(client: AsyncClient, host_heade
 
 
 async def test_answered_question_and_its_round_cannot_be_deleted(
-    client: AsyncClient, host_headers: dict, db: AsyncSession
+    client: AsyncClient, host_headers: dict
 ) -> None:
     quiz = await create_quiz(client, host_headers)
     round_ = await add_round(client, host_headers, quiz["id"])
@@ -164,8 +160,8 @@ async def test_answered_question_and_its_round_cannot_be_deleted(
     game = await create_game(client, host_headers, quiz["id"])
     team = (await join(client, game["code"], "Котики")).json()
     # Answers are written by the WebSocket layer (stage 4); here we insert one directly.
-    db.add(
-        Answer(
+    await orm(
+        lambda: Answer.objects.create(
             game_id=game["id"],
             question_id=question["id"],
             team_id=team["team_id"],
@@ -173,7 +169,6 @@ async def test_answered_question_and_its_round_cannot_be_deleted(
             normalized_text="франко",
         )
     )
-    await db.commit()
 
     question_response = await client.delete(f"/questions/{question['id']}", headers=host_headers)
     round_response = await client.delete(f"/rounds/{round_['id']}", headers=host_headers)
@@ -202,11 +197,10 @@ async def test_public_game_info(client: AsyncClient, host_headers: dict) -> None
 
 
 async def test_unknown_or_finished_game_is_not_found(
-    client: AsyncClient, host_headers: dict, db: AsyncSession
+    client: AsyncClient, host_headers: dict
 ) -> None:
     game = await create_game(client, host_headers)
-    await db.execute(update(Game).where(Game.id == game["id"]).values(status=GameStatus.FINISHED))
-    await db.commit()
+    await orm(lambda: Game.objects.filter(id=game["id"]).update(status=GameStatus.FINISHED))
 
     finished = await client.get(f"/join/{game['code']}")
     unknown = await client.get("/join/ZZZZZZ")
@@ -218,7 +212,7 @@ async def test_unknown_or_finished_game_is_not_found(
         assert error_code(response) == "game_not_found"
 
 
-async def test_join_game(client: AsyncClient, host_headers: dict, db: AsyncSession) -> None:
+async def test_join_game(client: AsyncClient, host_headers: dict) -> None:
     game = await create_game(client, host_headers)
 
     response = await join(client, f" {game['code'].lower()} ", "  Нічні   сови ")
@@ -227,7 +221,7 @@ async def test_join_game(client: AsyncClient, host_headers: dict, db: AsyncSessi
     body = response.json()
     assert body["name"] == "Нічні сови"
     assert body["game_code"] == game["code"]
-    stored = await db.scalar(select(Team.token_hash).where(Team.id == body["team_id"]))
+    stored = await orm(lambda: Team.objects.get(id=body["team_id"]).token_hash)
     assert stored is not None
     assert tokens_match(body["team_token"], stored)
 
@@ -352,13 +346,63 @@ async def test_invisible_or_tricky_names_are_rejected(
     assert response.status_code == 422, why
 
 
-async def test_game_lookup_by_code_can_use_an_index(db: AsyncSession) -> None:
+@pytest.mark.django_db
+def test_game_lookup_by_code_can_use_an_index() -> None:
     """Every WebSocket connection finds its game by code, finished games included.
     Without ix_games_code this was a sequential scan of all games ever played."""
-    await db.execute(sql_text("SET LOCAL enable_seqscan = off"))  # tiny table: force the choice
-    plan = (
-        (await db.execute(sql_text("EXPLAIN SELECT id FROM games WHERE code = 'ABC234'")))
-        .scalars()
-        .all()
-    )
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL enable_seqscan = off")  # tiny table: force the choice
+        cursor.execute("EXPLAIN SELECT id FROM games WHERE code = 'ABC234'")
+        plan = [row[0] for row in cursor.fetchall()]
     assert any("ix_games_code" in line for line in plan), plan
+
+
+# ---------- report (Celery stage) ----------
+
+
+async def test_report_needs_a_finished_game_and_its_owner(
+    client: AsyncClient, host_headers: dict, other_host_headers: dict
+) -> None:
+    game = await create_game(client, host_headers)
+    url = f"/games/{game['id']}/report.csv"
+
+    early = await client.get(url, headers=host_headers)
+    stranger = await client.get(url, headers=other_host_headers)
+
+    assert early.status_code == 409 and error_code(early) == "game_not_finished"
+    assert stranger.status_code == 404
+
+
+async def test_report_is_built_on_demand_when_the_task_did_not_run(
+    client: AsyncClient, host_headers: dict
+) -> None:
+    game = await create_game(client, host_headers)
+    await join(client, game["code"], "Котики")
+    await orm(lambda: Game.objects.filter(id=game["id"]).update(status=GameStatus.FINISHED))
+
+    response = await client.get(f"/games/{game['id']}/report.csv", headers=host_headers)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "text/csv; charset=utf-8"
+    assert f"quiz-night-{game['code']}.csv" in response.headers["content-disposition"]
+    assert "Котики" in response.text
+
+
+async def test_join_gives_its_db_connection_back_before_waiting_for_the_hub(
+    client: AsyncClient, host_headers: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a pool, a join that holds its connection while the hub needs one deadlocks."""
+    from games import views
+
+    seen: list[bool] = []
+
+    def fake_async_to_sync(fn: object) -> object:
+        def call(*_args: object) -> None:
+            seen.append(views.db_connection.connection is None)  # in the view's thread
+
+        return call
+
+    monkeypatch.setattr(views, "async_to_sync", fake_async_to_sync)
+    game = await create_game(client, host_headers)
+    await join(client, game["code"], "Котики")
+    assert seen == [True]

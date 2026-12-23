@@ -26,7 +26,7 @@ Pass several `--api` URLs to spread teams over several server instances (needs `
 
 ```powershell
 # the server must allow many joins from one IP:
-$env:REST_JOIN_PER_MINUTE="1000"; uvicorn app.main:app --port 8000     # in backend/
+$env:REST_JOIN_PER_MINUTE="1000"; uvicorn config.asgi:application --port 8000     # in backend/
 python scripts/load_test.py --teams 30
 python scripts/load_test.py --teams 50 --api http://localhost:8000,http://localhost:8001 --json report.json
 ```

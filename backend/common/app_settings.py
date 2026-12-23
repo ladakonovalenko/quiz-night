@@ -18,7 +18,7 @@ MIN_PROD_SECRET_LENGTH = 32
 
 
 class AppSettings(BaseSettings):
-    # Later files win: backend_dj/.env overrides the repo-root .env.
+    # Later files win: backend/.env overrides the repo-root .env.
     model_config = SettingsConfigDict(
         env_file=("../.env", ".env"),
         env_file_encoding="utf-8",

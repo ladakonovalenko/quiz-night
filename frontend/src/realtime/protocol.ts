@@ -1,4 +1,4 @@
-// WebSocket protocol types (mirror backend/app/engine/snapshot.py and messages.py).
+// WebSocket protocol types (mirror backend/games/engine/snapshot.py and messages.py).
 
 export type Phase =
   | 'lobby'
@@ -163,7 +163,7 @@ export type ClientMessageType =
   | 'host:finish'
   | 'ping'
 
-/** Close codes sent by the server (backend/app/realtime/ws_auth.py). */
+/** Close codes sent by the server (backend/realtime/ws_auth.py). */
 export const CloseCode = {
   BAD_REQUEST: 4400,
   UNAUTHORIZED: 4401,

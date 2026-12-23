@@ -5,12 +5,12 @@ a stale copy in the store, a dead instance holding the timer claim, a failing cl
 """
 
 import pytest
-from fastapi.testclient import TestClient
 from redis import Redis as SyncRedis
+from starlette.testclient import TestClient
 
-from app.config import Settings
-from app.engine.clock import FakeClock
-from app.realtime.redis_store import game_key
+from common.app_settings import AppSettings as Settings
+from games.engine.clock import FakeClock
+from realtime.redis_store import game_key
 from tests.conftest import TEST_REDIS_URL
 from tests.ws.conftest import ManualSleeper
 from tests.ws.helpers import (
@@ -166,7 +166,7 @@ def test_a_question_closes_even_if_the_instance_that_claimed_it_died(
 
 @pytest.mark.parametrize("backend", ["redis"], indirect=True)
 def test_timer_claim_expires_within_seconds(tc: TestClient, backend) -> None:
-    from app.realtime.redis_store import TIMER_CLAIM_TTL_MS, RedisTimerClaims
+    from realtime.redis_store import TIMER_CLAIM_TTL_MS, RedisTimerClaims
 
     redis = SyncRedis.from_url(TEST_REDIS_URL)
     try:

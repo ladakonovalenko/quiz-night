@@ -54,11 +54,11 @@ def test_logs_are_rotated() -> None:
 
 
 def test_backend_image_is_multi_stage_and_not_root() -> None:
-    dockerfile = (ROOT / "backend_dj" / "Dockerfile").read_text()
+    dockerfile = (ROOT / "backend" / "Dockerfile").read_text()
     assert len(re.findall(r"^FROM ", dockerfile, re.MULTILINE)) == 2
     assert re.search(r"^USER app$", dockerfile, re.MULTILINE)
     assert "HEALTHCHECK" in dockerfile
-    ignored = (ROOT / "backend_dj" / ".dockerignore").read_text().split()
+    ignored = (ROOT / "backend" / ".dockerignore").read_text().split()
     assert ".env" in ignored
 
 

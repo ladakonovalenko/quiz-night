@@ -1,14 +1,10 @@
 """A complete game over WebSocket: host, screen and two teams, from lobby to podium."""
 
-import asyncio
+from starlette.testclient import TestClient
 
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-
-from app.config import Settings
-from app.db import create_engine, create_sessionmaker
-from app.engine.clock import FakeClock
-from app.models import Answer, Game
+from common.app_settings import AppSettings as Settings
+from games.engine.clock import FakeClock
+from games.models import Answer, Game, GameReport
 from tests.ws.helpers import (
     host_url,
     receive_until,
@@ -21,19 +17,8 @@ from tests.ws.helpers import (
 
 
 def fetch_db(settings: Settings, game_id: int) -> tuple[Game, list[Answer]]:
-    async def run():
-        engine = create_engine(settings.database_url, null_pool=True)
-        async with create_sessionmaker(engine)() as session:
-            game = await session.get(Game, game_id)
-            answers = list(
-                await session.scalars(
-                    select(Answer).where(Answer.game_id == game_id).order_by(Answer.id)
-                )
-            )
-        await engine.dispose()
-        return game, answers
-
-    return asyncio.run(run())
+    game = Game.objects.get(id=game_id)
+    return game, list(Answer.objects.filter(game_id=game_id).order_by("id"))
 
 
 def test_full_game_with_two_teams(tc: TestClient, settings: Settings, clock: FakeClock) -> None:
@@ -141,3 +126,9 @@ def test_full_game_with_two_teams(tc: TestClient, settings: Settings, clock: Fak
     # And the REST API sees the finished game too.
     headers = {"Authorization": f"Bearer {s.host_token}"}
     assert tc.get(f"/games/{s.game_id}", headers=headers).json()["status"] == "finished"
+
+    # The end of the game queued the Celery report (eager in tests), so it is ready.
+    report = tc.get(f"/games/{s.game_id}/report.csv", headers=headers)
+    assert report.status_code == 200
+    assert "Котики" in report.text
+    assert GameReport.objects.filter(game_id=s.game_id).exists()

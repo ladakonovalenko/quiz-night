@@ -1,10 +1,10 @@
 """Builders for engine tests: a ready game state and a way to drive it to any phase."""
 
-from app.engine import commands as c
-from app.engine.clock import FakeClock
-from app.engine.commands import Actor
-from app.engine.engine import Result, apply
-from app.engine.state import GameState, Phase, QuestionData, TeamState, new_game_state
+from games.engine import commands as c
+from games.engine.clock import FakeClock
+from games.engine.commands import Actor
+from games.engine.engine import Result, apply
+from games.engine.state import GameState, Phase, QuestionData, TeamState, new_game_state
 
 HOST_ID = 1
 OTHER_HOST_ID = 2

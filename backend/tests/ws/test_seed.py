@@ -9,9 +9,9 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
-from app.engine.clock import FakeClock
+from games.engine.clock import FakeClock
 from tests.ws.helpers import ok, receive_until, send, snapshot
 
 SEED_PATH = Path(__file__).resolve().parents[3] / "scripts" / "seed.py"

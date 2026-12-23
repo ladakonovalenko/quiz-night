@@ -1,19 +1,15 @@
 """Setting up a game through REST and talking to it over WebSocket."""
 
-import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
-from fastapi.testclient import TestClient
-from sqlalchemy import text as sql_text
-from starlette.testclient import WebSocketTestSession
+from django.db import connection
+from starlette.testclient import TestClient, WebSocketTestSession
 
-from app.config import Settings
-from app.db import create_engine, create_sessionmaker
-from app.engine.errors import require
-from app.engine.state import GameState
-from app.models import Game
-from app.realtime.state_loader import build_state
+from common.app_settings import AppSettings
+from games.engine.state import GameState
+from games.models import Game
+from realtime.state_loader import build_state
 
 PASSWORD = "correct-horse-battery"
 
@@ -121,28 +117,14 @@ def snapshot(ws: WebSocketTestSession) -> dict:
     return msg["payload"]
 
 
-# ---------- direct database access (the app runs in TestClient's own event loop) ----------
+# ---------- direct database access (the test thread has its own Django connection) ----------
 
 
-def run_sql(settings: Settings, sql: str) -> None:
-    async def run() -> None:
-        engine = create_engine(settings.database_url, null_pool=True)
-        async with engine.begin() as conn:
-            await conn.execute(sql_text(sql))
-        await engine.dispose()
-
-    asyncio.run(run())
+def run_sql(settings: AppSettings, sql: str) -> None:
+    with connection.cursor() as cursor:
+        cursor.execute(sql)
 
 
-def load_state_from_db(settings: Settings, game_id: int) -> GameState:
+def load_state_from_db(settings: AppSettings, game_id: int) -> GameState:
     """The game exactly as the loader would rebuild it if the state store were empty."""
-
-    async def run() -> GameState:
-        engine = create_engine(settings.database_url, null_pool=True)
-        async with create_sessionmaker(engine)() as session:
-            game = await session.get(Game, game_id)
-            state = await build_state(session, require(game, "game"))
-        await engine.dispose()
-        return state
-
-    return asyncio.run(run())
+    return build_state(Game.objects.get(id=game_id))

@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.engine.normalize import (
+from games.engine.normalize import (
     has_visible_character,
     hidden_characters,
     normalize_answer,

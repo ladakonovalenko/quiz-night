@@ -8,11 +8,11 @@ import json
 
 import pytest
 
-from app.engine import commands as c
-from app.engine.commands import Actor
-from app.engine.messages import Outgoing
-from app.engine.snapshot import build_snapshot
-from app.engine.state import REVEALED_PHASES, Phase, Role
+from games.engine import commands as c
+from games.engine.commands import Actor
+from games.engine.messages import Outgoing
+from games.engine.snapshot import build_snapshot
+from games.engine.state import REVEALED_PHASES, Phase, Role
 from tests.engine.helpers import (
     HOST,
     SECRET_ANSWER,

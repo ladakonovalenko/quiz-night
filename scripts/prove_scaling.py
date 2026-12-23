@@ -90,7 +90,7 @@ async def prove(api: str) -> bool:
     await next_message(phone, "snapshot")
     print(f"projector on {screen_at}, team phone on {phone_at}")
 
-    host, host_at = await open_socket(api, f"/ws/games/{code}?token={host_token}")
+    host, _host_at = await open_socket(api, f"/ws/games/{code}?token={host_token}")
     await next_message(host, "snapshot")
     await host.send(json.dumps({"type": "host:start_game", "payload": {}}))
     question = (await next_message(phone, "question_started"))["question"]

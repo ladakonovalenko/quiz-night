@@ -5,7 +5,7 @@
 // a team could type only 20 cats, while the server allows 40. These helpers count like
 // the server, so both sides agree.
 
-/** Same numbers as backend/app/limits.py. */
+/** Same numbers as backend/common/limits.py. */
 export const LIMITS = {
   teamName: 40,
   answer: 200,

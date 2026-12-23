@@ -7,11 +7,11 @@ import logging
 from collections.abc import Callable
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.realtime.ws_auth import CloseCode
+from realtime.app import QuizApp as FastAPI
+from realtime.ws_auth import CloseCode
 from tests.ws.helpers import host_url, screen_url, setup_game, snapshot, team_url
 
 
@@ -32,7 +32,7 @@ def test_third_phone_of_a_team_is_turned_away(
     ):
         snapshot(first)
         snapshot(second)
-        with caplog.at_level(logging.INFO, logger="app.api.ws"):
+        with caplog.at_level(logging.INFO, logger="realtime.consumers"):
             assert close_code_of(tc, team_url(s, "Котики")) == CloseCode.TOO_MANY_CONNECTIONS
         # The host can see why a phone keeps reconnecting (docs/deploy.md); no token in it.
         refused = [r.getMessage() for r in caplog.records if "refused with 4409" in r.getMessage()]
