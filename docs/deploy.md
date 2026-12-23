@@ -1,6 +1,8 @@
 # Деплой Quiz Night
 
-Схема: **backend** (FastAPI + WebSocket) на **Render** — це постійний процес, бо Vercel не тримає WebSocket-з'єднання. Поруч на Render живуть **Postgres** і **Key Value** (Redis-сумісне сховище). **Frontend** (статичний Vite-білд) розміщується на **Vercel**.
+> Варіант із власним сервером (nginx, HTTPS, два інстанси, Celery) — у [`DEPLOY_VPS.md`](DEPLOY_VPS.md). Тут — найпростіший шлях: Render і Vercel.
+
+Схема: **backend** (Django + Channels + WebSocket) на **Render** — це постійний процес, бо Vercel не тримає WebSocket-з'єднання. Поруч на Render живуть **Postgres** і **Key Value** (Redis-сумісне сховище). **Frontend** (статичний Vite-білд) розміщується на **Vercel**.
 
 ```mermaid
 flowchart LR
@@ -16,7 +18,7 @@ flowchart LR
 
 - Репозиторій на GitHub з цим проєктом.
 - Акаунти на [render.com](https://render.com) і [vercel.com](https://vercel.com) (вхід через GitHub).
-- Згенеруй секрет для JWT і збережи його в менеджері паролів:
+- Згенеруй **два** секрети (для JWT і для Django) і збережи їх у менеджері паролів:
   ```powershell
   python -c "import secrets; print(secrets.token_urlsafe(48))"
   ```
@@ -38,7 +40,7 @@ flowchart LR
 2. Name: `quiz-night-db`, Region: найближчий (наприклад, Frankfurt). **Усі сервіси мають бути в одному регіоні**, інакше внутрішні адреси не працюватимуть.
 3. Plan: Free (для демо) → **Create Database**.
 4. Коли статус стане *Available*, скопіюй **Internal Database URL** (`postgresql://…`).
-   Перетворювати її в `postgresql+asyncpg://` не треба: застосунок робить це сам (`app/config.py`).
+   Її можна вставити як є: застосунок приймає `postgres://` і `postgresql://` (`backend/common/app_settings.py`).
 
 ## 2. Key Value (Redis) на Render
 
@@ -58,18 +60,22 @@ flowchart LR
    | Dockerfile Path | `./Dockerfile` (відносно `backend`) |
    | Region | той самий, що в Postgres і Key Value |
    | Instance Type | Free (демо) або Starter |
-   | Health Check Path | `/health` |
+   | Health Check Path | `/ready` (перевіряє ще й Postgres і Redis) |
 
 3. **Environment Variables**:
 
    | Змінна | Значення | Навіщо |
    |---|---|---|
-   | `APP_ENV` | `prod` | Сервер не стартує зі слабким `JWT_SECRET` |
-   | `JWT_SECRET` | згенерований секрет (≥ 32 символи) | Підпис токенів ведучих. **Не міняй після запуску**: усі ведучі вийдуть із системи |
+   | `APP_ENV` | `prod` | Сервер не стартує зі слабкими секретами |
+   | `JWT_SECRET` | перший секрет (≥ 32 символи) | Підпис токенів ведучих. **Не міняй після запуску**: усі ведучі вийдуть із системи |
+   | `DJANGO_SECRET_KEY` | другий секрет | Підпис сесій адмінки `/admin/` |
+   | `ALLOWED_HOSTS` | `<твій-сервіс>.onrender.com` | Django відповідає лише на свої адреси |
    | `DATABASE_URL` | Internal Database URL з кроку 1 | |
    | `REDIS_URL` | Internal Key Value URL з кроку 2 | |
    | `STATE_STORE` | `redis` | Гра переживає перезапуск сервера |
-   | `RUN_MIGRATIONS` | `1` | Міграції при старті (для Free). На платному плані краще поставити `0` і задати **Pre-Deploy Command** `alembic upgrade head` |
+   | `LOG_FORMAT` | `json` | Рядки логу з `request_id` і `game_code` (`docs/OBSERVABILITY.md`) |
+   | `DB_POOL_SIZE` | `5` | Free Postgres дає мало з'єднань |
+   | `RUN_MIGRATIONS` | `1` | Міграції при старті (для Free). На платному плані краще поставити `0` і задати **Pre-Deploy Command** `python manage.py migrate --noinput` |
    | `FRONTEND_ORIGIN` | поки `http://localhost:5173`; після кроку 4 — адреса Vercel | CORS і перевірка Origin у WebSocket (сокет з іншого сайту закривається з 4403) |
    | `TRUSTED_PROXY_HOPS` | `1` | Render дописує справжній IP клієнта в кінець `X-Forwarded-For`; без цього ліміти частоти можна обійти підробленим заголовком (`docs/AUDIT.md`, A-01) |
 
@@ -78,8 +84,8 @@ flowchart LR
 4. **Create Web Service**. У логах деплою мають бути рядки:
    ```
    Applying database migrations...
-   INFO  [alembic.runtime.migration] Running upgrade  -> …, initial schema
-   INFO:     Uvicorn running on http://0.0.0.0:10000
+     Applying accounts.0001_initial... OK      (і далі решта міграцій)
+   {"time": "…", "level": "INFO", "logger": "uvicorn.error", "message": "Uvicorn running on http://0.0.0.0:10000 …"}
    ```
 5. Перевір: `https://<твій-сервіс>.onrender.com/health` → `{"status":"ok",…,"env":"prod"}`.
 
@@ -138,7 +144,9 @@ python scripts/seed.py --api https://<твій-сервіс>.onrender.com --emai
 | Після збою Wi-Fi частина команд довго не підключається, у логах `4429` | Усі телефони бару за одним IP, ліміт нових WebSocket-з'єднань вичерпано | Підніми `WS_HANDSHAKES_PER_MINUTE` (за замовчуванням 120) |
 | Сервер не стартує: `Redis is not reachable` | Неправильний `REDIS_URL` або інший регіон | Візьми **Internal** URL з того самого регіону |
 | «Гру перервано» (4410) | Гра почалась **до** оновлення з курсором гри (міграція `live game cursor`) і її живий стан втрачено | Почни нову гру; ігри, розпочаті після оновлення, відновлюються з Postgres |
-| `JWT_SECRET must be set in production` | `APP_ENV=prod` без секрету | Додай `JWT_SECRET` (≥ 32 символи) |
+| Сервер не стартує: помилка про `JWT_SECRET` чи `DJANGO_SECRET_KEY` | `APP_ENV=prod` без сильного секрету | Додай обидва секрети (≥ 32 символи) |
+| `400 Bad Request` на кожен запит | `ALLOWED_HOSTS` не містить адреси сервісу | Впиши `<твій-сервіс>.onrender.com` |
+| Звіт CSV завантажується, але очищення старих ігор не працює | На Free немає фонових воркерів Celery | Звіт будується в запиті й без воркера. Для очищення потрібен Background Worker (платно) або VPS |
 | IP у лімітах завжди однаковий (усі отримують 429 разом) | Не задано `TRUSTED_PROXY_HOPS` — сервер бачить лише IP проксі Render | `TRUSTED_PROXY_HOPS=1` на Render. Більше за кількість реальних проксі не став: тоді IP знову можна підробити |
 | Телефони не підключаються, у логах `WebSocket refused: Origin … is not in FRONTEND_ORIGIN` | `FRONTEND_ORIGIN` не збігається з адресою фронтенду (інший домен Vercel, http замість https) | Впиши точну адресу з браузера, кілька — через кому |
 | Перший гравець бачить сторінку завантаження Render, головна пише «Сервер прокидається» | Безкоштовний сервіс заснув після 15 хв без трафіку | За 3–5 хв до гри: `python scripts/wake.py --api https://<сервіс>.onrender.com` |
@@ -148,8 +156,9 @@ python scripts/seed.py --api https://<твій-сервіс>.onrender.com --emai
 Підійде будь-яка платформа, що тримає **постійний процес** із WebSocket і дає змінні оточення: Railway, Fly.io, власний VPS. Що потрібно скрізь:
 - зібрати `backend/Dockerfile`;
 - передати ті самі змінні оточення;
-- запускати `alembic upgrade head` перед стартом (у Railway для цього є pre-deploy command, або постав `RUN_MIGRATIONS=1`);
-- мати health check на `/health`.
+- запускати `python manage.py migrate --noinput` перед стартом (у Railway для цього є pre-deploy command, або постав `RUN_MIGRATIONS=1`);
+- мати health check на `/ready`;
+- для фонових задач — окремий процес `celery -A config worker -Q quiz` і один `celery -A config beat`.
 
 ## Локально: гра з телефонів у тій самій Wi-Fi мережі
 
