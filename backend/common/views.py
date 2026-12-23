@@ -1,4 +1,5 @@
 import hmac
+import ipaddress
 import logging
 
 import redis
@@ -67,6 +68,24 @@ class ReadyView(APIView):
         )
 
 
+# Loopback and the private ranges (RFC 1918, IPv6 unique local). Not ipaddress.is_private:
+# it also counts documentation and other reserved ranges as private.
+PRIVATE_NETWORKS = [
+    ipaddress.ip_network(n)
+    for n in ("127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7")
+]
+
+
+def _direct_from_private_network(request: Request) -> bool:
+    if "X-Forwarded-For" in request.headers:
+        return False
+    try:
+        address = ipaddress.ip_address(request.META.get("REMOTE_ADDR", ""))
+    except ValueError:
+        return False
+    return any(address in network for network in PRIVATE_NETWORKS)
+
+
 def _check_database() -> str:
     try:
         with connection.cursor() as cursor:
@@ -99,5 +118,9 @@ class MetricsView(APIView):
             sent = request.headers.get("Authorization", "").removeprefix("Bearer ")
             if not hmac.compare_digest(sent.encode(), token.encode()):
                 return HttpResponse(status=401, headers={"WWW-Authenticate": "Bearer"})
+        elif not _direct_from_private_network(request):
+            # No token: only a scraper inside the private network that talks to this
+            # instance directly (audit S-05). Through a proxy or from outside: not found.
+            return HttpResponse(status=404)
         body, content_type = render()
         return HttpResponse(body, content_type=content_type)

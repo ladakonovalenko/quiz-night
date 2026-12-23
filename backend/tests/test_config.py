@@ -24,7 +24,13 @@ def test_prod_rejects_short_secret() -> None:
 
 def test_prod_accepts_long_secret() -> None:
     settings = Settings(
-        _env_file=None, app_env="prod", jwt_secret="x" * 32, django_secret_key="y" * 32
+        _env_file=None,
+        app_env="prod",
+        jwt_secret="x" * 32,
+        django_secret_key="y" * 32,
+        allowed_hosts="api.example.com",
+        database_url="postgresql://u:p@db.example/quiz",
+        frontend_origin="https://quiz.example.com",
     )
 
     assert settings.app_env == "prod"

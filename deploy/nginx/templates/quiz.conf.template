@@ -3,6 +3,12 @@
 #   API_DOMAIN  the backend (REST + WebSockets),          e.g. api.quiz.example.com
 # One Let's Encrypt certificate (name "quiz-night") covers both, see deploy/init_letsencrypt.sh.
 
+# Access log WITHOUT the query string: WebSocket tokens (the host's JWT too) travel in it,
+# and the default format ($request) would write them to disk (audit S-03).
+log_format quiz_safe '$remote_addr [$time_local] "$request_method $uri $server_protocol" '
+                     '$status $body_bytes_sent $request_time "$http_user_agent" $request_id';
+access_log /var/log/nginx/access.log quiz_safe;
+
 server_tokens off;            # no nginx version in headers and error pages
 client_max_body_size 1m;      # the API takes small JSON only
 
@@ -95,7 +101,7 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_session_cache shared:SSL:10m;
 
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    # HSTS for the API comes from Django (SECURE_HSTS_SECONDS), not repeated here.
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "no-referrer" always;

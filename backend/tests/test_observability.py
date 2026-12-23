@@ -258,3 +258,28 @@ def test_answers_counter_exists_with_both_results() -> None:
     before = sample("quiz_answers_total", {"result": "accepted"})
     ANSWERS.labels("accepted").inc()
     assert sample("quiz_answers_total", {"result": "accepted"}) == before + 1
+
+
+async def test_metrics_without_a_token_only_answer_the_private_network(
+    app: object, settings_obj: AppSettings
+) -> None:
+    """With no METRICS_TOKEN, /metrics answers only a scraper inside the private network
+    that talks to the instance directly: not through a proxy (X-Forwarded-For) and not
+    from a public address (audit S-05: on Render there is no nginx to hide it)."""
+    from httpx import ASGITransport
+
+    async def get(peer: str, headers: dict[str, str] | None = None) -> int:
+        transport = ASGITransport(app=app, client=(peer, 5000))  # type: ignore[arg-type]
+        async with AsyncClient(transport=transport, base_url="http://t") as c:
+            return (await c.get("/metrics", headers=headers)).status_code
+
+    assert await get("127.0.0.1") == 200
+    assert await get("10.0.3.7") == 200  # e.g. Prometheus in the same Docker network
+    assert await get("172.18.0.5", {"X-Forwarded-For": "203.0.113.9"}) == 404  # via a proxy
+    assert await get("203.0.113.9") == 404  # a public (documentation) address
+    assert await get("8.8.8.8") == 404
+    settings_obj.metrics_token = "scrape-token-1234"
+    try:  # with a token, the token decides, from anywhere
+        assert await get("203.0.113.9", {"Authorization": "Bearer scrape-token-1234"}) == 200
+    finally:
+        settings_obj.metrics_token = ""

@@ -18,9 +18,73 @@ def test_prod_refuses_short_secrets() -> None:
         AppSettings(_env_file=None, app_env="prod", jwt_secret="short", django_secret_key=STRONG)
 
 
+PROD_PLACES = {
+    "allowed_hosts": "api.example.com",
+    "database_url": "postgresql://u:p@db.example:5432/quiz",
+    "frontend_origin": "https://quiz.example.com",
+}
+
+
 def test_prod_accepts_strong_secrets() -> None:
-    s = AppSettings(_env_file=None, app_env="prod", jwt_secret=STRONG, django_secret_key=STRONG)
+    s = AppSettings(
+        _env_file=None, app_env="prod", jwt_secret=STRONG, django_secret_key=STRONG, **PROD_PLACES
+    )
     assert s.app_env == "prod"
+
+
+def test_prod_needs_its_addresses_set_explicitly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Defaults (any host, a local database, a localhost frontend) are for development;
+    in production a forgotten variable must stop the start, not run wrong (audit S-06)."""
+    for name in ("ALLOWED_HOSTS", "DATABASE_URL", "FRONTEND_ORIGIN", "REDIS_URL"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(ValidationError) as error:
+        AppSettings(_env_file=None, app_env="prod", jwt_secret=STRONG, django_secret_key=STRONG)
+    message = str(error.value)
+    for name in ("ALLOWED_HOSTS", "DATABASE_URL", "FRONTEND_ORIGIN"):
+        assert name in message
+    # Redis is required only when games live there.
+    with pytest.raises(ValidationError, match="REDIS_URL"):
+        AppSettings(
+            _env_file=None,
+            app_env="prod",
+            jwt_secret=STRONG,
+            django_secret_key=STRONG,
+            state_store="redis",
+            **PROD_PLACES,
+        )
+
+
+def test_prod_settings_pass_djangos_deploy_check() -> None:
+    """`manage.py check --deploy` with production settings: no warnings (audit S-04)."""
+    import os
+    import secrets
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    env = {
+        "PATH": os.environ.get("PATH", ""),
+        "APP_ENV": "prod",
+        "DJANGO_SETTINGS_MODULE": "config.settings.prod",
+        "JWT_SECRET": secrets.token_urlsafe(48),
+        "DJANGO_SECRET_KEY": secrets.token_urlsafe(48),
+        "ALLOWED_HOSTS": "api.example.com",
+        # A reachable database: some checks query it. No pool for a one-off command.
+        "DATABASE_URL": os.environ.get(
+            "DATABASE_URL", "postgresql://quiz:quiz@localhost:5432/quiz"
+        ).replace("+asyncpg", ""),
+        "DB_POOL_SIZE": "0",
+        "FRONTEND_ORIGIN": "https://quiz.example.com",
+    }
+    result = subprocess.run(
+        [sys.executable, "manage.py", "check", "--deploy", "--fail-level", "WARNING"],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 @pytest.mark.parametrize(

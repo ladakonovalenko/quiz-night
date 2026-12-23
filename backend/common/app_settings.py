@@ -64,6 +64,14 @@ class AppSettings(BaseSettings):
     # (instances x this) + workers below the server's max_connections (often 100, or
     # much less on small hosted plans).
     db_pool_size: int = Field(default=10, ge=0, le=100)
+    # Production HTTPS (config/settings/prod.py). HSTS tells browsers to use HTTPS only,
+    # for this many seconds (0 = off); SSL_REDIRECT sends plain HTTP to HTTPS.
+    hsts_seconds: int = Field(default=31_536_000, ge=0)
+    ssl_redirect: bool = True
+    hsts_preload: bool = False
+    # Path of the Django admin (the quiz editor). Changing it hides the sign-in form from
+    # bots that try /admin/ on every site; its sign-in is limited like /auth/login anyway.
+    admin_url: str = Field(default="admin/", pattern=r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*/$")
     # ---------- observability ----------
     # text = readable lines (dev); json = one JSON object per line (prod, log collectors).
     log_format: Literal["text", "json"] = "text"
@@ -106,6 +114,16 @@ class AppSettings(BaseSettings):
                     raise ValueError(f"{name} must be set in production")
                 if len(value) < MIN_PROD_SECRET_LENGTH:
                     raise ValueError(f"{name} must be at least {MIN_PROD_SECRET_LENGTH} characters")
+            # Development defaults (any host, a local database and Redis, a localhost
+            # frontend) must not slip into production unnoticed (audit S-06).
+            required = ["allowed_hosts", "database_url", "frontend_origin"]
+            if self.state_store == "redis":
+                required.append("redis_url")
+            missing = [name.upper() for name in required if name not in self.model_fields_set]
+            if missing:
+                raise ValueError(
+                    f"set {', '.join(missing)} in production (the defaults are for development)"
+                )
         return self
 
 
