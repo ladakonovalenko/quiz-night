@@ -1,0 +1,12 @@
+# Keep the image small and free of local secrets and caches.
+.env
+.env.*
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.ruff_cache
+.mypy_cache
+.coverage
+htmlcov
+staticfiles
+tests
