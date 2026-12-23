@@ -21,6 +21,7 @@ export interface GameSetup {
   hostPassword: string
   hostToken: string
   hostCookies: HostCookies
+  quizId: number
   gameId: number
   code: string
   screenToken: string
@@ -100,6 +101,7 @@ export async function setUpGame(questions: QuestionSpec[]): Promise<GameSetup> {
     hostPassword,
     hostToken,
     hostCookies,
+    quizId: quiz.id,
     gameId: game.id,
     code: game.code,
     screenToken: game.screen_token,

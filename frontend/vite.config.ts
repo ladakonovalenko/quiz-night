@@ -73,7 +73,17 @@ export default defineConfig({
       reporter: ['text-summary', 'text'],
       // A floor, not a goal (audit U-04): just under today's numbers, so CI fails if
       // coverage drops. The host and screen zones are the weak spot (~30-40 %).
-      thresholds: { lines: 60, statements: 59, branches: 55, functions: 51 },
+      // U-04: the whole app a little under today's numbers, and each zone on its own at ≥ 70 %,
+      // so a well-tested zone cannot hide an untested one.
+      thresholds: {
+        lines: 88,
+        statements: 86,
+        branches: 82,
+        functions: 80,
+        'src/zones/host/**': { lines: 70, statements: 70 },
+        'src/zones/screen/**': { lines: 70, statements: 70 },
+        'src/zones/play/**': { lines: 70, statements: 70 },
+      },
     },
   },
 })

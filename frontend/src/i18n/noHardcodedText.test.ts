@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 
 // Vite loads every source file as a plain string: no Node APIs needed.
-const SOURCES = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../i18n/**', '!../**/*.test.{ts,tsx}'], {
+const SOURCES = import.meta.glob<string>(['../**/*.{ts,tsx}', '!../i18n/**', '!../**/*.test.{ts,tsx}', '!../test/**'], {
   query: '?raw',
   import: 'default',
   eager: true,
