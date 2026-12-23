@@ -319,3 +319,49 @@ New variables: `DJANGO_SECRET_KEY` (Django's own signing key, separate from the 
 **Alternatives.** The old custom fixture (fixed `quiz_test` database, refuses names without `_test`).
 
 **Why.** The standard Django way; it never touches the real database by construction, so the old safety rule is no longer needed.
+
+## D-24 · The same tables and column names as the FastAPI schema
+
+**Chosen.** Django models with `db_table = "hosts" | "quizzes" | …`, the same column names (`password_hash` stays `password_hash` via `db_column`), the same CHECK and UNIQUE constraint names, the partial unique index on active game codes and `ix_games_code`, 32-bit ids (`DEFAULT_AUTO_FIELD = AutoField`). Extra columns only where Django needs them: `hosts.last_login`, `is_active`, `is_staff`, `is_superuser`.
+
+**Alternatives.** Django's default names (`accounts_host`, `quizzes_quiz`, …).
+
+**Why.** Scripts (`backup.py`, raw SQL in tests and docs) keep working, the old data can be copied 1:1, and the learning notes about the schema stay true.
+
+## D-25 · Hosts are Django users with plain bcrypt hashes
+
+**Chosen.** `accounts.Host(AbstractBaseUser)` is `AUTH_USER_MODEL`; `set_password` / `check_password` store and check a plain bcrypt hash (`$2b$12$…`), exactly the format of the FastAPI version, with the same 72-byte rule.
+
+**Alternatives.** Django's `BCryptSHA256PasswordHasher` (format `bcrypt_sha256$…`): old hashes would need a custom hasher or a password reset for every host.
+
+**Why.** Imported hosts log in with their old passwords; the same account works for the REST API (JWT) and the admin site.
+
+## D-26 · `on_delete`: CASCADE where the child cannot live alone, PROTECT where history matters
+
+| Relation | on_delete | Why |
+|---|---|---|
+| quiz → host, game → host | CASCADE | Deleting an account deletes its quizzes and games |
+| round → quiz, question → round | CASCADE | A round makes no sense without its quiz |
+| game → quiz | PROTECT | A played quiz keeps its games (API: 409 `quiz_has_games`) |
+| answer → question | PROTECT | An answered question cannot disappear (409 `question_has_answers`) |
+| team → game, answer → game / team | CASCADE | Teams and answers belong to one game |
+
+Difference from FastAPI: Django runs CASCADE/PROTECT in Python (it deletes children itself), the database foreign keys are `DEFERRABLE INITIALLY DEFERRED` without `ON DELETE`. A raw `DELETE FROM quizzes` in SQL now fails instead of cascading. The API checks the same conditions before deleting, so its answers do not change.
+
+## D-27 · Django Admin as the quiz editor, scoped to the signed-in host
+
+**Chosen.** Every host has `is_staff=True` and permissions only for the `quizzes` app. Quiz page: rounds inline; round page: questions inline (positions are editable numbers); search and filters. Querysets and foreign-key choices are filtered by `request.user`; a new quiz gets the signed-in host. Superusers see everything, including games and hosts.
+
+**Alternatives.** Django's permission tables and groups (more setup for the same result); a separate admin per host (django-guardian).
+
+**Why.** Questions inside rounds inside quizzes need two levels of inlines; Django Admin has one level, so the round page holds the question inline. The React editor stays the main editor; the admin is a second, quick way.
+
+## D-28 · Data migration: `import_legacy` command instead of `migrate --fake-initial`
+
+**Chosen.** A fresh database gets the Django migrations; `python manage.py import_legacy --source <old URL>` copies all rows with their ids in one transaction, moves the id sequences and keeps bcrypt hashes. It refuses a database that already has hosts and never prints the source URL (it contains a password).
+
+**Alternatives.** Run Django on the old database with `migrate --fake-initial`.
+
+**Why.** The old `hosts` table lacks `last_login` / `is_staff` / …; faking the initial migration would mark them as created when they are not. Copying is explicit, repeatable and tested against the real old schema (`tests/fixtures/legacy_schema.sql`, a `pg_dump` of the `fastapi-final` migrations).
+
+Plan for the deployed database: (1) `backup.py` of the old database; (2) a new empty database for Django; (3) `migrate`; (4) `import_legacy`; (5) check the host page and a game; (6) switch `DATABASE_URL`. The old database stays untouched for rollback.
