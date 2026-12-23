@@ -139,6 +139,12 @@ class GameConsumer(AsyncWebsocketConsumer):
             )
             await self._refuse(group, CloseCode.TOO_MANY_CONNECTIONS, str(error))
             return
+        except BaseException:
+            # Anything else (the client left during the snapshot, an outage): leave the
+            # group before the error ends this consumer, or the group keeps a dead
+            # channel and the layer queues every later event for it (audit C-01).
+            await self.channel_layer.group_discard(group, self.channel_name)
+            raise
         self.connection = connection
         self.group = group
 

@@ -23,7 +23,7 @@ from games.engine import commands as c
 from games.engine.clock import Clock
 from games.engine.commands import Actor
 from games.engine.errors import EngineError, require
-from games.engine.state import GameState, Phase
+from games.engine.state import GameState, Phase, Role
 from realtime.connections import Connection, ConnectionManager
 from realtime.persistence import StaleGameState
 from realtime.protocol import message
@@ -93,6 +93,18 @@ class GameHub:
         the client gets the snapshot first and then every later update."""
         async with self.locks.acquire(connection.game_id):
             state = await self._get_or_load(connection.game_id)
+            team_id = connection.actor.team_id
+            if connection.actor.role == Role.TEAM and team_id not in state.teams:
+                # The team is in Postgres (the token was checked there) but not in the
+                # live state: it joined while the store was unreachable (audit R-01).
+                # Postgres has everything, so rebuild the live state from it.
+                logger.warning(
+                    "Game %s: team %s missing from the live state, rebuilding",
+                    connection.game_id,
+                    team_id,
+                )
+                await self.store.delete(connection.game_id)
+                state = await self._get_or_load(connection.game_id)
             connection.snapshot_version = state.version
             self.connections.add(connection)
             snapshot = build_snapshot(state, connection.actor, self.clock.now())
