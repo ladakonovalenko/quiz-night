@@ -16,7 +16,7 @@ from typing import Any
 from channels.layers import InMemoryChannelLayer, channel_layers
 from channels.routing import ProtocolTypeRouter, URLRouter
 from django.core.asgi import get_asgi_application
-from redis.asyncio import Redis
+from redis.asyncio import BlockingConnectionPool, Redis
 
 from common.app_settings import AppSettings, get_app_settings
 from common.metrics import LIVE
@@ -129,6 +129,19 @@ def _channel_layer(settings: AppSettings) -> Any:
     )
 
 
+def redis_client(settings: AppSettings) -> Redis:
+    """The hub's Redis client. A blocking pool: past REDIS_MAX_CONNECTIONS a call waits
+    for a free connection instead of raising "Too many connections" (redis-py's default
+    pool fails at 100, which 300 teams answering at once reached)."""
+    pool = BlockingConnectionPool.from_url(
+        settings.redis_url,
+        max_connections=settings.redis_max_connections,
+        timeout=10,
+        decode_responses=True,
+    )
+    return Redis(connection_pool=pool)
+
+
 def create_hub_service(
     settings: AppSettings, clock: Clock, sleeper: Sleeper | None, layer: Any
 ) -> HubService:
@@ -153,7 +166,7 @@ def create_hub_service(
             sleeper=sleep,
         )
         return HubService(hub, broadcaster, None)
-    redis = Redis.from_url(settings.redis_url, decode_responses=True)
+    redis = redis_client(settings)
     prefix = settings.redis_prefix
     hub = GameHub(
         store=RedisStateStore(redis, prefix),
