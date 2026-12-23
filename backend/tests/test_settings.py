@@ -54,6 +54,36 @@ def test_prod_needs_its_addresses_set_explicitly(monkeypatch: pytest.MonkeyPatch
         )
 
 
+def test_on_render_the_service_address_is_the_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Render sets RENDER_EXTERNAL_HOSTNAME on every web service; the app and the API share
+    that one site (D-68), so it is the allowed host and the origin unless they are set."""
+    for name in ("ALLOWED_HOSTS", "FRONTEND_ORIGIN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("RENDER_EXTERNAL_HOSTNAME", "quiz-night-ab12.onrender.com")
+    common = {
+        "_env_file": None,
+        "app_env": "prod",
+        "jwt_secret": STRONG,
+        "django_secret_key": STRONG,
+        "database_url": PROD_PLACES["database_url"],
+    }
+    s = AppSettings(**common)  # type: ignore[arg-type]
+    assert s.allowed_host_list == ["quiz-night-ab12.onrender.com"]
+    assert s.frontend_origins == ["https://quiz-night-ab12.onrender.com"]
+    # Set explicitly (a custom domain), they win.
+    s = AppSettings(
+        **common,
+        allowed_hosts="quiz.example.com",  # type: ignore[arg-type]
+        frontend_origin="https://quiz.example.com",
+    )
+    assert s.allowed_host_list == ["quiz.example.com"]
+    assert s.frontend_origins == ["https://quiz.example.com"]
+    # Outside Render nothing changes: still required.
+    monkeypatch.delenv("RENDER_EXTERNAL_HOSTNAME")
+    with pytest.raises(ValidationError, match="ALLOWED_HOSTS"):
+        AppSettings(**common)  # type: ignore[arg-type]
+
+
 def test_prod_settings_pass_djangos_deploy_check() -> None:
     """`manage.py check --deploy` with production settings: no warnings (audit S-04)."""
     import os
@@ -136,3 +166,29 @@ def test_origin_lists() -> None:
     s = AppSettings(_env_file=None, frontend_origin=" http://a/ , http://b ", allowed_hosts="x, y")
     assert s.frontend_origins == ["http://a", "http://b"]
     assert s.allowed_host_list == ["x", "y"]
+
+
+def test_a_settings_error_never_shows_the_values() -> None:
+    """Startup errors go to the hosting logs: names and reasons only, no part of a secret."""
+    with pytest.raises(ValidationError) as error:
+        AppSettings(
+            _env_file=None,
+            app_env="prod",
+            jwt_secret="jwt-secret-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            django_secret_key="short-django-BBBBBBB",
+            database_url="postgresql://u:db-password-CCCCCCCC@h/db",
+        )
+    text = str(error.value)
+    assert "DJANGO_SECRET_KEY must be at least 32" in text
+    for fragment in ("AAAA", "BBBB", "CCCC", "db-password", "jwt-secret", "short-django"):
+        assert fragment not in text, fragment
+
+
+def test_every_production_problem_is_reported_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ALLOWED_HOSTS", "DATABASE_URL", "FRONTEND_ORIGIN", "RENDER_EXTERNAL_HOSTNAME"):
+        monkeypatch.delenv(name, raising=False)
+    with pytest.raises(ValidationError) as error:
+        AppSettings(_env_file=None, app_env="prod", jwt_secret="short")
+    text = str(error.value)
+    for part in ("JWT_SECRET must be at least 32", "DJANGO_SECRET_KEY must be set", "DATABASE_URL"):
+        assert part in text, part

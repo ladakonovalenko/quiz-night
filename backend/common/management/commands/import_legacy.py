@@ -12,12 +12,16 @@ one transaction (all or nothing). The source database is only read.
 
     python manage.py import_legacy --source "..." --dry-run
 
+Without --source the URL is read from LEGACY_DATABASE_URL, so it never appears on a
+command line (shell history, the process list).
+
 does the whole import, checks it, prints the report and rolls everything back. The report
 compares the row count of every table with the source, names games that are not finished
 (they would continue on the new version) and hosts whose password hash Django cannot read.
 """
 
 import json
+import os
 from typing import Any
 
 import psycopg
@@ -112,7 +116,10 @@ class Command(BaseCommand):
     help = "Import all data from the FastAPI-era database (read-only on the source)."
 
     def add_arguments(self, parser: CommandParser) -> None:
-        parser.add_argument("--source", required=True, help="PostgreSQL URL of the old database")
+        parser.add_argument(
+            "--source",
+            help="PostgreSQL URL of the old database (default: $LEGACY_DATABASE_URL)",
+        )
         parser.add_argument(
             "--dry-run",
             action="store_true",
@@ -123,7 +130,10 @@ class Command(BaseCommand):
         if Host.objects.exists():
             raise CommandError("This database already has hosts: import only into an empty one.")
         dry_run = bool(options["dry_run"])
-        source_url = options["source"].replace("postgresql+asyncpg://", "postgresql://")
+        source_url = options["source"] or os.environ.get("LEGACY_DATABASE_URL", "")
+        if not source_url:
+            raise CommandError("Give the old database: --source URL or LEGACY_DATABASE_URL.")
+        source_url = source_url.replace("postgresql+asyncpg://", "postgresql://")
         try:
             source = psycopg.connect(source_url)
         except psycopg.Error as error:

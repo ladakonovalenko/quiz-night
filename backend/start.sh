@@ -7,6 +7,10 @@
 # PORT              set by the hosting platform; 8000 by default.
 set -e
 
+# Production variables, checked by name before anything touches the database: on a
+# problem the start fails, the logs list what to fix, the running version stays.
+python -m common.env_check
+
 if [ "${RUN_MIGRATIONS:-0}" = "1" ]; then
   echo "Applying database migrations..."
   python manage.py migrate --noinput

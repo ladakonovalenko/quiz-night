@@ -1,7 +1,8 @@
 name: Ops (production files)
 
-# Builds the production images and checks the nginx config and the deploy scripts.
-# Nothing is deployed and no secrets are used: the domains are placeholders.
+# Builds the production images, plays a game in the image Render runs, checks the
+# Blueprint, the nginx config and the deploy scripts. Nothing is deployed and no real
+# secrets are used: the domains are placeholders, the secrets are generated per run.
 on:
   push:
   pull_request:
@@ -19,8 +20,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tools for the checks below
+        run: pip install pydantic-settings pyyaml httpx websockets
+
       - name: Shell scripts (shellcheck)
         run: shellcheck deploy/*.sh backend/start.sh
+
+      - name: Blueprint (render.yaml) declares what production needs, no literal secrets
+        run: python scripts/check_env.py --blueprint render.yaml
 
       - name: Compose file is valid
         run: |
@@ -32,9 +43,50 @@ jobs:
           docker build -t quiz-night-backend:ci backend
           test "$(docker run --rm --entrypoint id quiz-night-backend:ci -u)" != "0"
 
+      - name: Render image (API + built app, root Dockerfile, non-root)
+        run: |
+          docker build -t quiz-night:ci .
+          test "$(docker run --rm --entrypoint id quiz-night:ci -u)" != "0"
+
+      - name: A container with bad variables refuses to start and names them
+        run: |
+          set +e
+          out="$(docker run --rm -e APP_ENV=prod -e RUN_MIGRATIONS=1 quiz-night:ci 2>&1)"
+          code=$?
+          set -e
+          echo "$out"
+          test "$code" -ne 0
+          echo "$out" | grep -q "JWT_SECRET must be set in production"
+          echo "$out" | grep -q "STATE_STORE must be redis"
+          if echo "$out" | grep -q "Applying database migrations"; then exit 1; fi
+
+      - name: Smoke game in the Render image (Postgres 18, Redis, variables as in render.yaml)
+        run: |
+          docker network create qn
+          docker run -d --name db --network qn -e POSTGRES_USER=quiz \
+            -e POSTGRES_PASSWORD=ci-only -e POSTGRES_DB=quiz postgres:18-alpine
+          docker run -d --name kv --network qn redis:7-alpine
+          for _ in $(seq 30); do docker exec db pg_isready -U quiz -q && break; sleep 1; done
+          docker run -d --name web --network qn -p 10000:10000 \
+            -e APP_ENV=prod -e PORT=10000 \
+            -e JWT_SECRET="$(openssl rand -base64 48)" \
+            -e DJANGO_SECRET_KEY="$(openssl rand -base64 48)" \
+            -e METRICS_TOKEN="$(openssl rand -hex 24)" \
+            -e DATABASE_URL=postgresql://quiz:ci-only@db:5432/quiz \
+            -e REDIS_URL=redis://kv:6379 -e STATE_STORE=redis -e RUN_MIGRATIONS=1 \
+            -e TRUSTED_PROXY_HOPS=1 -e LOG_FORMAT=json -e DB_POOL_SIZE=5 \
+            -e ALLOWED_HOSTS=localhost -e FRONTEND_ORIGIN=https://localhost:10000 \
+            quiz-night:ci
+          for _ in $(seq 60); do curl -fsS localhost:10000/ready >/dev/null && break; sleep 1; done
+          python scripts/smoke_game.py --base http://localhost:10000 --register --behind-proxy
+
+      - name: Logs of the smoke containers
+        if: failure()
+        run: for c in web db kv; do echo "== $c"; docker logs "$c" 2>&1 | tail -80; done
+
       - name: nginx image and its config (nginx -t with a throw-away certificate)
         run: |
-          docker build -f deploy/nginx/Dockerfile --build-arg API_URL=https://$API_DOMAIN -t quiz-night-nginx:ci .
+          docker build -f deploy/nginx/Dockerfile -t quiz-night-nginx:ci .
           mkdir -p certs
           openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=ci \
             -keyout certs/privkey.pem -out certs/fullchain.pem

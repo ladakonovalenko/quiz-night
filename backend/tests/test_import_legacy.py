@@ -144,3 +144,21 @@ def test_a_real_import_also_compares_counts(legacy_url: str) -> None:
     assert "Import finished: every table matches the source." in out.getvalue()
     assert "Unfinished games: 0" in out.getvalue()
     assert "Hosts whose password will not work: 0" in out.getvalue()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_source_can_come_from_the_environment(
+    legacy_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The URL holds a password: from a variable it is not on the command line."""
+    monkeypatch.setenv("LEGACY_DATABASE_URL", legacy_url)
+    out = StringIO()
+    call_command("import_legacy", dry_run=True, stdout=out)
+    assert "Dry run: every table matches the source" in out.getvalue()
+
+
+@pytest.mark.django_db
+def test_without_a_source_it_says_how_to_give_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("LEGACY_DATABASE_URL", raising=False)
+    with pytest.raises(CommandError, match="LEGACY_DATABASE_URL"):
+        call_command("import_legacy")
