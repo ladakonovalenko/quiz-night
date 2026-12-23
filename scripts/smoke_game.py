@@ -7,7 +7,8 @@ What it checks, in order: /health and /ready; the built app at / and its service
 a host signs in (--register: a throw-away host; otherwise your own account, the email and
 password are asked for and never shown); a quiz with one question and a game; a team
 joins and connects; the host connects with a one-time ticket, starts, closes, reviews,
-accepts the answer, reveals it and finishes; the team ends with 1 point.
+accepts the answer, reveals it and finishes; the team ends with 1 point; the results
+table downloads.
 
 The API is called under /api and the WebSocket at /ws/, the same addresses the app uses.
 --behind-proxy adds the headers Render's proxy adds (X-Forwarded-Proto: https), for a
@@ -151,6 +152,7 @@ def run(
         game = api.post("/games", json={"quiz_id": quiz["id"]}, headers=auth)
         check(game.status_code == 201, f"creating the game answered {game.status_code}")
         code = game.json()["code"]
+        game_id = game.json()["id"]
         step(f"quiz '{title}' and game {code} created")
 
         joined = api.post(f"/join/{code}", json={"name": "Smoke team"})
@@ -193,6 +195,12 @@ def run(
     finally:
         team.close()
         host.close()
+
+    with httpx.Client(base_url=f"{base}/api", headers=headers, timeout=30) as api:
+        report = api.get(f"/games/{game_id}/report.csv", headers=auth)
+        check(report.status_code == 200, f"the results table answered {report.status_code}")
+        check("Smoke team" in report.text, "the results table has no row for the team")
+        step("the results table (CSV) downloads")
 
 
 def main() -> int:

@@ -22,6 +22,9 @@
   З -Import -Dump <файл|latest> (стару базу вже видалено, дані лише в дампі):
     тимчасовий Postgres у Docker (порт 55433), у нього відновлюється дамп
     (scripts/restore_dump.py), і звідти той самий імпорт. Питає лише адресу НОВОЇ бази.
+  З -Restore -Dump <файл|latest> (відкат шляху A):
+    відновлює дамп у ПОРОЖНЮ базу, адресу якої питає приховано (нова база для старого
+    сервісу). У базу з таблицями відмовляється писати.
 
 .EXAMPLE
   .\scripts\predeploy.ps1
@@ -30,6 +33,7 @@
 #>
 param(
     [switch]$Import,
+    [switch]$Restore,
     [string]$Dump = '',
     [switch]$SkipRehearsal,
     [string]$PgImage = 'postgres:18-alpine'
@@ -41,18 +45,40 @@ Set-Location $root
 $py = Get-VenvPython $root
 if (-not (Test-Path $py)) { throw 'Немає .venv: спершу запусти .\scripts\setup_local.ps1' }
 
+function Resolve-Dump([string]$Value) {
+    if ($Value -eq 'latest') {
+        $latest = Get-ChildItem (Join-Path $root 'backups') -Filter 'quiz-*.dump' -ErrorAction SilentlyContinue |
+            Sort-Object Name | Select-Object -Last 1
+        if (-not $latest) { throw 'У backups\ немає жодного quiz-*.dump.' }
+        return $latest.FullName
+    }
+    if (-not $Value -or -not (Test-Path $Value)) { throw "Немає файлу дампа: '$Value' (вкажи -Dump <файл> або -Dump latest)" }
+    return (Resolve-Path $Value).Path
+}
+
+if ($Restore) {
+    $file = Resolve-Dump $Dump
+    Write-Title 'Відновлення дампа в порожню базу'
+    Write-Host "Дамп: $file"
+    Write-Host 'Render -> нова база -> Connect -> External Database URL. Поле приховане.'
+    $env:PG_IMAGE = $PgImage
+    $env:RESTORE_TARGET_URL = Read-Secret 'External URL бази, у яку відновити'
+    try {
+        if (-not $env:RESTORE_TARGET_URL) { throw 'Адресу не введено.' }
+        Invoke-Native $py @('scripts/restore_dump.py', $file, '--into-env', 'RESTORE_TARGET_URL')
+    } finally {
+        Remove-Item Env:RESTORE_TARGET_URL, Env:PG_IMAGE -ErrorAction SilentlyContinue
+    }
+    Write-Host 'Далі: старий сервіс -> Environment -> DATABASE_URL = Internal URL цієї бази.' -ForegroundColor Green
+    return
+}
+
 if ($Import) {
     $container = $null
     try {
         if ($Dump) {
             Write-Title 'Дамп -> тимчасовий Postgres'
-            if ($Dump -eq 'latest') {
-                $latest = Get-ChildItem (Join-Path $root 'backups') -Filter 'quiz-*.dump' -ErrorAction SilentlyContinue |
-                    Sort-Object Name | Select-Object -Last 1
-                if (-not $latest) { throw 'У backups\ немає жодного quiz-*.dump. Спершу .\scripts\predeploy.ps1' }
-                $Dump = $latest.FullName
-            }
-            if (-not (Test-Path $Dump)) { throw "Немає файлу $Dump" }
+            $Dump = Resolve-Dump $Dump
             Write-Host "Дамп: $Dump"
             # REDUMP_ADMIN_URL: an existing PostgreSQL instead of the container (tests).
             $admin = $env:REDUMP_ADMIN_URL

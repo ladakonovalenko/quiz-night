@@ -114,3 +114,20 @@ def test_a_broken_dump_is_refused(tmp_path: Path) -> None:
     with psycopg.connect(_url("postgres")) as admin:
         names = {r[0] for r in admin.execute("SELECT datname FROM pg_database")}
     assert TARGET not in names  # nothing half-restored left behind
+
+
+def test_a_dump_restores_into_an_existing_empty_database(
+    dump: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Rollback of plan A: the dump goes back into a new (empty) Render database, whose
+    URL comes from a variable; the database itself is not dropped or created."""
+    with psycopg.connect(_url("postgres"), autocommit=True) as admin:
+        admin.execute(f"CREATE DATABASE {TARGET}")
+    restore_dump.restore_into(dump, _url(TARGET))
+    out = capsys.readouterr().out
+    assert "7 of 7 tables" in out and "quiz:quiz@" not in out
+    with psycopg.connect(_url(TARGET)) as conn:
+        assert conn.execute("SELECT count(*) FROM answers").fetchone() == (1,)
+    # Not empty any more: a second restore is refused instead of mixing data.
+    with pytest.raises(restore_dump.RestoreFailed, match="not empty"):
+        restore_dump.restore_into(dump, _url(TARGET))

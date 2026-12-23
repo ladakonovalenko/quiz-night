@@ -313,7 +313,7 @@ sequenceDiagram
 **Security notes:**
 - Passwords: bcrypt (≤ 72 bytes enforced). Team and screen tokens are 32 random bytes, and only their SHA-256 is stored.
 - A host only ever sees their own data: foreign ids answer 404, never 403. The same holds in the admin.
-- Tokens in WebSocket URLs are masked in every log line (`token=***`) and in Sentry events. The projector link keeps its token in the URL fragment (`#t=…`).
+- Tokens and the host's one-time tickets in WebSocket URLs are masked in every log line (`token=***`, `ticket=***`) and in Sentry events. The projector link keeps its token in the URL fragment (`#t=…`).
 - Limits:
   - 5 messages/s per connection, 8 KB per message, 200-character answers, 50 teams per game;
   - per-IP limits on login, joining and new WebSockets, shared between instances through Redis;
