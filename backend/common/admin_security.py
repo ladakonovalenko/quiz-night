@@ -20,7 +20,7 @@ _fallback: dict[str, Window] = {}
 def _limiter_and_ip(request: HttpRequest) -> tuple[Window, str]:
     scope = getattr(request, "scope", None)
     runtime = scope.get("quiz_runtime") if scope else None
-    if runtime is not None:  # served by our ASGI app (production, most tests)
+    if scope is not None and runtime is not None:  # our ASGI app (production, most tests)
         ip = client_ip_from_scope(scope, runtime.settings.trusted_proxy_hops)
         return runtime.services["rest_limiters"]["auth"], ip
     # Django's test client or WSGI: no runtime in the request; one window per process.
