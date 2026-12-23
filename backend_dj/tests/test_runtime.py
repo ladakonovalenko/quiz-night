@@ -17,8 +17,8 @@ class Service:
 
 async def test_services_start_in_order_and_stop_in_reverse(settings_obj: AppSettings) -> None:
     log: list[str] = []
-    runtime = Runtime(settings_obj, {"a": Service("a", log), "plain": object()})
-    runtime.services["b"] = Service("b", log)
+    runtime = Runtime(settings_obj, {"plain": object()}, [Service("a", log)])
+    runtime.managed.append(Service("b", log))
     await runtime.start()
     await runtime.stop()
     assert log == ["start a", "start b", "stop b", "stop a"]
