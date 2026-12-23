@@ -1,0 +1,141 @@
+# Quiz Night on one server (VPS): everything in Docker, HTTPS by Let's Encrypt.
+#
+# Prepared, not deployed. First time: deploy/setup_server.sh (as root), then as the
+# "quiz" user: fill .env (from .env.example), run deploy/init_letsencrypt.sh once, then
+# deploy/deploy.sh for every update. See docs/DEPLOY_VPS.md.
+#
+#   internet ──443──▶ nginx ──▶ web ×2 (uvicorn: REST + WebSockets) ──▶ postgres
+#                       │                       └──────────────────────▶ redis ◀── worker, beat
+#                       └── frontend (static files built into the nginx image)
+#
+# Only nginx publishes ports (80, 443). Postgres and Redis are reachable only inside
+# the Docker network. Secrets come from .env, never from this file.
+
+name: quiz-night
+
+x-backend: &backend
+  build:
+    context: ./backend_dj
+  image: quiz-night-backend:${IMAGE_TAG:-latest}
+  restart: unless-stopped
+  env_file: .env
+  environment: &backend-env
+    APP_ENV: prod
+    DJANGO_SETTINGS_MODULE: config.settings.prod
+    DATABASE_URL: postgresql://${POSTGRES_USER:-quiz}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-quiz}
+    REDIS_URL: redis://redis:6379/0
+    STATE_STORE: redis
+    REQUIRE_REDIS: "1"
+    LOG_FORMAT: json
+    TRUSTED_PROXY_HOPS: "1"
+    # The public name, plus the names health checks and Prometheus use inside Docker.
+    ALLOWED_HOSTS: ${API_DOMAIN:?set API_DOMAIN in .env},web,localhost,127.0.0.1
+    FRONTEND_ORIGIN: https://${APP_DOMAIN:?set APP_DOMAIN in .env}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  logging: &logs
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }  # logs never fill the disk
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-quiz}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-quiz}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-quiz} -d ${POSTGRES_DB:-quiz}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logs
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # Append-only file: live games survive a Redis restart.
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *logs
+
+  web:
+    <<: *backend
+    # Two instances behind nginx (docs/SCALING.md). Postgres connections:
+    # 2 × DB_POOL_SIZE + worker + beat must stay below max_connections (100).
+    deploy:
+      replicas: 2
+    volumes:
+      - static:/app/staticfiles
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=2)"]
+      interval: 15s
+      timeout: 3s
+      start_period: 20s
+      retries: 3
+
+  worker:
+    <<: *backend
+    command: ["celery", "-A", "config", "worker", "-Q", "quiz", "--loglevel=info", "--concurrency=2"]
+    healthcheck:
+      disable: true
+
+  beat:
+    <<: *backend
+    # Exactly ONE beat, or periodic tasks are queued twice.
+    command: ["celery", "-A", "config", "beat", "--loglevel=info", "--schedule", "/tmp/celerybeat-schedule"]
+    healthcheck:
+      disable: true
+
+  nginx:
+    build:
+      context: .
+      dockerfile: deploy/nginx/Dockerfile
+      args:
+        API_URL: https://${API_DOMAIN:?set API_DOMAIN in .env}
+    image: quiz-night-nginx:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+    volumes:
+      - certbot-etc:/etc/letsencrypt:ro
+      - certbot-www:/var/www/certbot:ro
+      - static:/srv/static:ro
+    # Reload every 6 hours to pick up renewed certificates.
+    command: ["/bin/sh", "-c", "while :; do sleep 6h; nginx -s reload; done & exec /docker-entrypoint.sh nginx -g 'daemon off;'"]
+    depends_on:
+      - web
+    logging: *logs
+
+  certbot:
+    image: certbot/certbot:latest
+    restart: unless-stopped
+    volumes:
+      - certbot-etc:/etc/letsencrypt
+      - certbot-www:/var/www/certbot
+    # Tries to renew twice a day; does something only within 30 days of expiry.
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --webroot -w /var/www/certbot --quiet; sleep 12h & wait $${!}; done"]
+    logging: *logs
+
+volumes:
+  postgres-data:
+  redis-data:
+  static:
+  certbot-etc:
+  certbot-www:
