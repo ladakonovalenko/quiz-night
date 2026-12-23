@@ -60,6 +60,12 @@ class AppSettings(BaseSettings):
     rest_join_per_minute: int = Field(default=60, ge=1)
     rest_auth_per_minute: int = Field(default=10, ge=1)
     rest_lookup_per_minute: int = Field(default=120, ge=1)
+    # Celery broker; empty = the same Redis as REDIS_URL.
+    celery_broker_url: str = ""
+    # Background cleanup: a lobby nobody started, or a game with no new question, for this
+    # many hours is finished automatically (its live state in Redis is dropped too).
+    stale_lobby_hours: int = Field(default=12, ge=1)
+    stale_game_hours: int = Field(default=6, ge=1)
     # Name of this server instance, sent as the X-Quiz-Instance response header
     # (scaling demo: which instance served a request or a WebSocket). Empty = no header.
     instance_name: str = ""
