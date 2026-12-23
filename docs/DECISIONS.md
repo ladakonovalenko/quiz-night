@@ -449,3 +449,21 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Chosen.** With `STATE_STORE=redis` the REST and WebSocket-handshake limits use `RedisSlidingWindow`: a sorted set per key, one Lua script (atomic, Redis server clock). If Redis does not answer, the request is allowed and a warning is logged. The connection-count limit per team stays per instance (a socket lives in one process).
 
 **Why.** Through nginx, 12 failed logins in a row got no 429: each instance counted its own 10. A shared window fixes that. Failing open keeps a Redis blip from locking a whole bar out; the limits are a brake on abuse, not the only line of defence (passwords are bcrypt, tokens are 256-bit).
+
+## D-40 · REST types generated from the OpenAPI schema
+
+**Chosen.** The backend writes `docs/openapi.yaml` (drf-spectacular, `COMPONENT_SPLIT_REQUEST`, response serializers read-only so every response field is required); `npm run api:types` turns it into `frontend/src/api/generated.ts` (openapi-typescript, run through `npx` because it still needs TypeScript 5 while the project uses 7); `src/api/types.ts` only gives the generated types their old names. A backend test fails when the committed schema is stale; the frontend CI regenerates the types and fails on any difference. WebSocket types stay hand-written in `src/realtime/protocol.ts` (OpenAPI does not describe WebSocket messages).
+
+**Alternatives.** Keep hand-written REST types (drift is found only at run time); orval / openapi-generator (heavier clients we do not need: `api/http.ts` already is a small typed client).
+
+**Found.** The first generated types marked optional request fields as required (`--default-non-nullable` is on by default in openapi-typescript 7) — the typecheck caught it in `HostHomePage`; the script now passes `--default-non-nullable false`.
+
+## D-41 · Redux Toolkit for the live game state, one store per open game
+
+**Chosen.** `src/game/gameSlice.ts`: `createSlice` with three actions (`serverMessage`, `connectionChanged`, `errorDismissed`) and a selector; the reducers call the existing pure functions in `gameReducer.ts`. `GameProvider` creates a store per mounted game (`useState(makeGameStore)`) and wraps it in react-redux's `Provider`; components still use `useGame()`, so no page changed.
+
+**Alternatives.** One global store for the whole app (quiz editor, auth, game): the game state would outlive the game page and need manual resets.
+
+**Why.** The brief asks for Redux Toolkit. The state was already a pure reducer, so the move was small and safe; one store per game keeps "leaving the page = forgetting the game" exactly as before. The TypeScript side was already `strict` with `noUncheckedIndexedAccess` and no `any`.
+
+**Checked.** All 186 vitest tests plus new store tests; the full UI game of `/tmp/e2e/run.py` (host + projector + phone in Chromium, five bot teams, offline queue, two questions, podium) against the Django backend in Redis mode: finished without errors, server log clean.
