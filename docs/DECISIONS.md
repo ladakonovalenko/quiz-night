@@ -365,3 +365,45 @@ Difference from FastAPI: Django runs CASCADE/PROTECT in Python (it deletes child
 **Why.** The old `hosts` table lacks `last_login` / `is_staff` / …; faking the initial migration would mark them as created when they are not. Copying is explicit, repeatable and tested against the real old schema (`tests/fixtures/legacy_schema.sql`, a `pg_dump` of the `fastapi-final` migrations).
 
 Plan for the deployed database: (1) `backup.py` of the old database; (2) a new empty database for Django; (3) `migrate`; (4) `import_legacy`; (5) check the host page and a game; (6) switch `DATABASE_URL`. The old database stays untouched for rollback.
+
+## D-29 · DRF with APIViews and serializers that copy the pydantic rules
+
+**Chosen.** Plain `APIView` classes (one per URL) and serializers. Request serializers reproduce the old pydantic rules exactly: strict types (a number is not a title, `true` is not an integer), unknown fields → error, spaces collapsed in one-line texts, blank optional text → `null`, the same length limits, invisible-character check for team names, de-duplicated answer variants. Response serializers produce the same JSON as before. The URLs are the same (no trailing slash, `APPEND_SLASH = False`).
+
+**Alternatives.** `ModelViewSet` + routers (they would add `/quizzes/` with a slash, PUT for full updates and nested routes the frontend does not use); keeping pydantic for REST validation.
+
+**Why.** The frontend must not change (parity). ViewSets shine when the API is plain CRUD; here half of the endpoints are actions (reorder, rotate a token, join). Validation lives in serializers, the work in `services.py`, the views stay thin — the same layering as before.
+
+## D-30 · One exception handler for the old error shape
+
+**Chosen.** `common.errors.exception_handler` turns every DRF error into `{"error": {"code", "message"}}`; validation errors become **422** `validation_error` with `fields` (DRF would answer 400 with its own shape); a broken JSON body is a 422 too; 401 carries `WWW-Authenticate: Bearer`; unknown URLs answer JSON 404 (`handler404`). Ids in URLs are captured as text and checked in the view, so `/quizzes/abc` is a 422 naming `quiz_id` (like FastAPI), not a bare 404. Field messages use pydantic's wording where tests or users could see them.
+
+**Why.** The frontend reads `error.code` everywhere; one shape is easier for every client.
+
+## D-31 · Host JWT via simplejwt, with the old claims
+
+**Chosen.** `HostAccessToken(AccessToken)` with `token_type = "host"`; settings `USER_ID_CLAIM = "sub"`, `TOKEN_TYPE_CLAIM = "type"`, HS256, lifetime `JWT_EXPIRES_MINUTES`, signed with `JWT_SECRET`. No refresh tokens (the frontend never used them).
+
+**Why.** Tokens look exactly like before, so a token issued by the FastAPI server stays valid after the switch (tested). Note: the JWT secret now comes from Django settings, i.e. it is the same for every app instance in a process (it could never differ between instances anyway).
+
+## D-32 · Per-IP limits as DRF throttles over the old sliding windows
+
+**Chosen.** `AuthThrottle`, `JoinThrottle`, `LookupThrottle` (DRF `BaseThrottle`) use the same `SlidingWindow` counters as before, kept in the app Runtime, with the client IP from the right end of `X-Forwarded-For`. 429 body: `rate_limited`, "try again in N s".
+
+**Alternatives.** DRF `AnonRateThrottle` with the cache backend (Redis): limits shared by all instances.
+
+**Why.** Same behaviour as before and per-app limits in tests. Moving the counters to Redis is still the open audit item A-11 (needed only with several instances).
+
+## D-33 · Pagination only on request
+
+**Chosen.** `GET /quizzes` and `GET /games` accept `?limit=N&offset=M` and then answer `{"count", "next", "previous", "results"}`; without `limit` they return the plain list as before.
+
+**Why.** The brief asks for pagination; the frontend expects arrays. Opt-in pagination gives both.
+
+## D-34 · Synchronous views
+
+**Chosen.** DRF views are ordinary (sync) functions; Django runs them in a thread pool under ASGI. The team-join view notifies the live game with `async_to_sync(hub.notify_team_joined)` after the commit.
+
+**Alternatives.** Async views (DRF has no native async support; adrf is an extra library), `sync_to_async` around ORM calls.
+
+**Why.** The ORM is synchronous; REST traffic is small (editing quizzes, joining). The hot path — answers during a game — goes over WebSocket, not REST.

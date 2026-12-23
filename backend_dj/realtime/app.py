@@ -14,6 +14,7 @@ from django.core.asgi import get_asgi_application
 
 from common.app_settings import AppSettings, get_app_settings
 from common.runtime import SCOPE_KEY, Runtime
+from common.throttling import rest_limiters
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +55,7 @@ def create_app(settings: AppSettings | None = None, **options: Any) -> QuizApp:
     from realtime.routing import websocket_urlpatterns
 
     settings = settings or get_app_settings()
-    runtime = Runtime(settings=settings)
+    runtime = Runtime(settings=settings, services={"rest_limiters": rest_limiters(settings)})
     router = ProtocolTypeRouter(
         {
             "http": get_asgi_application(),

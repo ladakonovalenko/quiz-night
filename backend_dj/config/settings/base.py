@@ -85,6 +85,7 @@ REST_FRAMEWORK = {
     "DEFAULT_PARSER_CLASSES": ["rest_framework.parsers.JSONParser"],
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "UNAUTHENTICATED_USER": None,
+    "EXCEPTION_HANDLER": "common.errors.exception_handler",
 }
 
 SPECTACULAR_SETTINGS = {
@@ -95,10 +96,20 @@ SPECTACULAR_SETTINGS = {
     "SERVE_INCLUDE_SCHEMA": False,
 }
 
+# Host JWTs: the same claims as the FastAPI version ({"sub", "type": "host", "iat", "exp"}).
 SIMPLE_JWT = {
     "ACCESS_TOKEN_LIFETIME": timedelta(minutes=APP.jwt_expires_minutes),
     "SIGNING_KEY": APP.jwt_secret,
     "ALGORITHM": APP.jwt_algorithm,
+    "USER_ID_FIELD": "id",
+    "USER_ID_CLAIM": "sub",
+    "TOKEN_TYPE_CLAIM": "type",
+    "AUTH_HEADER_TYPES": ("Bearer",),
+    "UPDATE_LAST_LOGIN": False,
+    "CHECK_REVOKE_TOKEN": False,
+    # No "jti": tokens stay exactly as the FastAPI version issued them, so a host logged
+    # in on the old server stays logged in (we use no token blacklist).
+    "JTI_CLAIM": None,
 }
 
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
