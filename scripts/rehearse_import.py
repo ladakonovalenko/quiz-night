@@ -57,15 +57,15 @@ def drop(admin_url: str, *names: str) -> None:
             admin.execute(f"DROP DATABASE IF EXISTS {name} WITH (FORCE)")
 
 
-def restore(dump: Path, admin_url: str) -> None:
-    pg_env = libpq_env(with_database(admin_url, OLD_DB))
+def restore(dump: Path, admin_url: str, database: str = OLD_DB) -> None:
+    pg_env = libpq_env(with_database(admin_url, database))
     command = tool("pg_restore", dump.parent.resolve(), pg_env)
     path_arg = f"/backups/{dump.name}" if command[0] == "docker" else str(dump)
     if command[0] == "docker" and pg_env["PGHOST"] in {"localhost", "127.0.0.1"}:
         # Inside a container "localhost" is the container itself.
         pg_env["PGHOST"] = "host.docker.internal"
     result = subprocess.run(
-        [*command, "--no-owner", "--no-acl", "--exit-on-error", "--dbname", OLD_DB, path_arg],
+        [*command, "--no-owner", "--no-acl", "--exit-on-error", "--dbname", database, path_arg],
         check=False,
         env={**os.environ, **pg_env},
         capture_output=True,
