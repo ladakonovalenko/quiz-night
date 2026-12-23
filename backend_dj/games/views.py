@@ -3,6 +3,7 @@
 from typing import Any
 
 from asgiref.sync import async_to_sync
+from django.db import connection as db_connection
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema
@@ -112,6 +113,10 @@ class JoinView(APIView):
         # The team row is committed; now tell the live game (host lobby, screen).
         hub = runtime_of(request).services.get("hub")
         if hub is not None:
+            # Give this thread's pooled connection back first: the hub saves the change with
+            # a connection of its own, and ten joins at once, each holding one while waiting,
+            # would take the whole pool and wait for each other (found by Locust, D-49).
+            db_connection.close()
             async_to_sync(hub.notify_team_joined)(game.id, team.id, team.name)
         body = {
             "team_id": team.id,
