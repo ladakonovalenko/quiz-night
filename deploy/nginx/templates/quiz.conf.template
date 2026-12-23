@@ -1,0 +1,132 @@
+# Quiz Night in production. Rendered by the nginx image from environment variables:
+#   APP_DOMAIN  the frontend (host, teams, room screen), e.g. quiz.example.com
+#   API_DOMAIN  the backend (REST + WebSockets),          e.g. api.quiz.example.com
+# One Let's Encrypt certificate (name "quiz-night") covers both, see deploy/init_letsencrypt.sh.
+
+server_tokens off;            # no nginx version in headers and error pages
+client_max_body_size 1m;      # the API takes small JSON only
+
+gzip on;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_proxied any;
+gzip_vary on;
+gzip_types text/plain text/css application/javascript application/json image/svg+xml;
+
+# Every replica of the "web" service (Docker's DNS returns all of them): round-robin,
+# no sticky sessions, the game state is in Redis/Postgres (docs/SCALING.md).
+upstream quiz_api {
+    server web:8000;
+    keepalive 16;
+}
+
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ""      "";
+}
+
+# ---------- HTTP: only the ACME challenge, everything else goes to HTTPS ----------
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ${APP_DOMAIN} ${API_DOMAIN};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# ---------- the frontend ----------
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${APP_DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/quiz-night/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/quiz-night/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+
+    root /usr/share/nginx/html;
+
+    # Security headers (the same as frontend/vercel.json). connect-src allows the API
+    # over HTTPS and WebSockets over WSS.
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://${API_DOMAIN} wss://${API_DOMAIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+
+    # Built files have a hash in their name: cache them for a year.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
+    # A single-page app: every route (/host, /play/K7MP4Q, /screen/...) is index.html.
+    location / {
+        add_header Cache-Control "no-cache";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://${API_DOMAIN} wss://${API_DOMAIN}; media-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+        try_files $uri /index.html;
+    }
+}
+
+# ---------- the API ----------
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name ${API_DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/quiz-night/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/quiz-night/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "no-referrer" always;
+
+    # Prometheus scrapes each instance inside the Docker network, never from outside.
+    location = /metrics {
+        return 404;
+    }
+
+    # Static files of the Django admin (collected into the image, shared via a volume).
+    location /static/ {
+        alias /srv/static/;
+        add_header Cache-Control "public, max-age=86400";
+        add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location / {
+        proxy_pass http://quiz_api;
+        proxy_http_version 1.1;
+        # WebSockets: pass the Upgrade handshake; plain requests keep the connection alive.
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        # nginx APPENDS the client address; the app reads it from the right end
+        # (TRUSTED_PROXY_HOPS=1), so a forged X-Forwarded-For does not help.
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;  # the same id in nginx and app logs
+        # A question lasts up to 10 minutes; clients ping every 15 s.
+        proxy_read_timeout 900s;
+        proxy_send_timeout 900s;
+    }
+}

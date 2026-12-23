@@ -1,0 +1,43 @@
+name: Ops (production files)
+
+# Builds the production images and checks the nginx config and the deploy scripts.
+# Nothing is deployed and no secrets are used: the domains are placeholders.
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ops-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ops:
+    runs-on: ubuntu-latest
+    env:
+      APP_DOMAIN: quiz.example.com
+      API_DOMAIN: api.quiz.example.com
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Shell scripts (shellcheck)
+        run: shellcheck deploy/*.sh backend_dj/start.sh
+
+      - name: Compose file is valid
+        run: |
+          cp .env.example .env
+          docker compose -f docker-compose.prod.yml config --quiet
+
+      - name: Backend image (multi-stage, non-root)
+        run: |
+          docker build -t quiz-night-backend:ci backend_dj
+          test "$(docker run --rm --entrypoint id quiz-night-backend:ci -u)" != "0"
+
+      - name: nginx image and its config (nginx -t with a throw-away certificate)
+        run: |
+          docker build -f deploy/nginx/Dockerfile --build-arg API_URL=https://$API_DOMAIN -t quiz-night-nginx:ci .
+          mkdir -p certs
+          openssl req -x509 -nodes -newkey rsa:2048 -days 1 -subj /CN=ci \
+            -keyout certs/privkey.pem -out certs/fullchain.pem
+          docker run --rm -e APP_DOMAIN -e API_DOMAIN --add-host web:127.0.0.1 \
+            -v "$PWD/certs:/etc/letsencrypt/live/quiz-night:ro" \
+            quiz-night-nginx:ci sh -c '/docker-entrypoint.sh nginx -t'

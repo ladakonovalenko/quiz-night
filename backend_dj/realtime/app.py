@@ -19,6 +19,7 @@ from django.core.asgi import get_asgi_application
 from redis.asyncio import Redis
 
 from common.app_settings import AppSettings, get_app_settings
+from common.metrics import LIVE
 from common.runtime import SCOPE_KEY, Runtime
 from common.throttling import rest_limiters, window
 from games.engine.clock import Clock, SystemClock
@@ -185,6 +186,8 @@ def create_app(
         },
         managed=[hub_service],
     )
+    # /metrics reads open sockets from the hub of the app that serves this process.
+    LIVE.hub_source = lambda: hub_service.hub
     router = ProtocolTypeRouter(
         {
             "http": get_asgi_application(),

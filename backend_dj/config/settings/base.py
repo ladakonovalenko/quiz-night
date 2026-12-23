@@ -3,7 +3,9 @@
 from datetime import timedelta
 from pathlib import Path
 
+from common import __version__
 from common.app_settings import database_config, get_app_settings
+from common.observability import init_sentry, logging_config
 
 APP = get_app_settings()
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -32,6 +34,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "common.observability.RequestIdMiddleware",  # first: every later log line has the id
+    "common.metrics.HttpMetricsMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -132,9 +136,7 @@ CELERY_BEAT_SCHEDULE = {
     },
 }
 
-LOGGING = {
-    "version": 1,
-    "disable_existing_loggers": False,
-    "handlers": {"console": {"class": "logging.StreamHandler"}},
-    "root": {"handlers": ["console"], "level": "INFO"},
-}
+LOGGING = logging_config(APP)  # text or JSON lines with request_id and game_code
+
+# Sentry only with SENTRY_DSN (otherwise not even imported).
+SENTRY_ENABLED = init_sentry(APP, release=__version__)

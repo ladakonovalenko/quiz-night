@@ -440,6 +440,30 @@ paths:
               schema:
                 $ref: '#/components/schemas/QuizDetail'
           description: ''
+  /ready:
+    get:
+      operationId: ready_retrieve
+      description: |-
+        GET /ready: can this instance serve games right now? Checks Postgres and Redis.
+
+        /health says "the process is up" (restart it if not); /ready says "send it traffic"
+        (a load balancer or deploy script waits for 200 before switching to it).
+      tags:
+      - ready
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Ready'
+          description: ''
+        '503':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /rounds/{round_id}:
     patch:
       operationId: rounds_partial_update
@@ -923,6 +947,18 @@ components:
       - round_count
       - title
       - updated_at
+    Ready:
+      type: object
+      properties:
+        status:
+          type: string
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+      required:
+      - checks
+      - status
     RegisterRequest:
       type: object
       description: 'Unknown fields are an error (pydantic extra="forbid"): a typo

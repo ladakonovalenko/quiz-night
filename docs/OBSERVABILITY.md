@@ -1,0 +1,61 @@
+# Спостережуваність: логи, помилки, метрики, перевірки
+
+## Логи
+
+`LOG_FORMAT=json` (у продакшні) — один JSON-обʼєкт на рядок:
+
+```json
+{"time": "2026-12-23T12:23:29.109+00:00", "level": "INFO", "logger": "quiz.access",
+ "message": "POST /join/SHRU6B 201 13.5ms", "request_id": "17d3386254cc6c8a5b3615ceda26ff57",
+ "game_code": "SHRU6B", "instance": "web1"}
+```
+
+- **`request_id`** — у кожного HTTP-запиту свій. Приходить від nginx (`$request_id`) або з заголовка `X-Request-ID`, повертається у відповіді. Скарга «мені вилетіла помилка» з цим id знаходиться одним `grep`.
+- **`game_code`** — для `/join/{code}` і для всіх рядків WebSocket-зʼєднання гри (consumer ставить його на початку `connect`).
+- Токени в шляхах і повідомленнях маскуються (`token=***`), зокрема в рядках uvicorn.
+- Власний рядок доступу `quiz.access` замінює рядок uvicorn: той пишеться поза запитом і не знає `request_id`.
+
+Як шукати в продакшні:
+
+```bash
+docker compose -f docker-compose.prod.yml logs web | grep '"game_code": "K7MP4Q"'
+docker compose -f docker-compose.prod.yml logs web | grep '"level": "ERROR"'
+```
+
+## Помилки: Sentry (необовʼязково)
+
+Вмикається лише з `SENTRY_DSN`. Без нього пакет навіть не імпортується. Налаштування:
+- `send_default_pii=False`: жодних IP, cookies і даних користувачів;
+- токени в URL і query string маскуються перед відправкою (`before_send`);
+- `SENTRY_TRACES_SAMPLE_RATE` (типово 0) вмикає трейси продуктивності.
+
+## Метрики: `GET /metrics` (Prometheus)
+
+| Метрика | Тип | Навіщо |
+|---|---|---|
+| `quiz_ws_connections{role}` | gauge | відкриті сокети host / team / screen на інстансі |
+| `quiz_rooms` | gauge | ігри з хоча б одним сокетом на інстансі |
+| `quiz_games{status}` | gauge | незавершені ігри в базі (lobby / in_progress) |
+| `quiz_answers_total{result}` | counter | прийняті / відхилені відповіді |
+| `quiz_ws_command_seconds{type}` | histogram | час обробки WS-команди: замок, рушій, Redis, Postgres, розсилка |
+| `quiz_http_request_seconds{view,method,status}` | histogram | час HTTP-запитів; мітка — назва маршруту, а не шлях, щоб не плодити мітки |
+| `quiz_celery_queue_length{queue}` | gauge | задачі, що чекають у черзі Celery |
+
+Кожен інстанс має свої числа, а Prometheus складає їх: `sum(quiz_ws_connections)`.
+
+У продакшні nginx віддає на `/metrics` 404 назовні. Prometheus має ходити до `web:8000/metrics` усередині мережі Docker. Якщо збирач стоїть деінде — задай `METRICS_TOKEN` і передавай `Authorization: Bearer <token>`.
+
+Корисні запити:
+
+```promql
+histogram_quantile(0.95, sum by (le) (rate(quiz_ws_command_seconds_bucket{type="submit_answer"}[5m])))
+sum(rate(quiz_answers_total{result="rejected"}[5m])) / sum(rate(quiz_answers_total[5m]))
+max(quiz_celery_queue_length) > 100
+```
+
+## Перевірки стану
+
+| Шлях | Каже | Хто питає |
+|---|---|---|
+| `/health` | процес живий (без запитів до бази) | Docker `HEALTHCHECK`, Render |
+| `/ready` | можна слати трафік: Postgres і (у режимі Redis) Redis відповідають; інакше 503 | `deploy/deploy.sh`, healthcheck сервісу `web` |

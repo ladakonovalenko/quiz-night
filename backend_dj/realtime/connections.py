@@ -87,6 +87,16 @@ class ConnectionManager:
     def connections(self, game_id: int) -> list[Connection]:
         return list(self._by_game.get(game_id, ()))
 
+    def snapshot_counts(self) -> dict[int, dict[str, int]]:
+        """game id -> {role: open sockets}, for /metrics."""
+        counts: dict[int, dict[str, int]] = {}
+        for game_id, connections in list(self._by_game.items()):
+            roles = counts.setdefault(game_id, {})
+            for connection in list(connections):
+                role = str(connection.actor.role)
+                roles[role] = roles.get(role, 0) + 1
+        return counts
+
     async def deliver(self, game_id: int, messages: tuple[Outgoing, ...], version: int) -> None:
         """Sends every message to the local connections in its audience, in order."""
         for outgoing in messages:

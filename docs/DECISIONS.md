@@ -529,3 +529,41 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Chosen.** The view closes its connection (back to the pool) before calling the hub; everything it needs afterwards is already in memory. A regression test checks that the connection is closed at the moment the hub is called (and fails without the fix).
 
 **Alternatives.** A bigger pool (only moves the threshold); notifying the hub in the background without waiting (the response could then reach the phone before the host's lobby shows the team, and errors would be lost).
+
+## D-50 · Logs: JSON lines with request_id and game_code from context variables
+
+**Chosen.** `common/observability.py`. `RequestIdMiddleware` gives each request an id: it takes nginx's `$request_id` or `X-Request-ID` if harmless (8–64 of `[A-Za-z0-9._-]`), otherwise generates a new one, and returns it in the response. It notes `game_code` from the URL and writes its own access line (`quiz.access`; uvicorn's access logger is lowered to WARNING because it logs outside the request and has no id). The WebSocket consumer sets `game_code` at the start of `connect`. A logging filter copies both into every record; `JsonFormatter` writes them with the time, level, logger and instance and masks tokens. `LOG_FORMAT=text` keeps dev readable.
+
+**Alternatives.** structlog (another way of writing every log call); django-guid / django-request-id (one feature each, and neither knows game codes).
+
+## D-51 · Sentry only with SENTRY_DSN; sentry-sdk 2.x
+
+**Chosen.** `init_sentry` does nothing — not even the import — without a DSN. With one: `send_default_pii=False` and a `before_send` that masks tokens in URLs. Pinned to sentry-sdk 2.78: in 3.x `send_default_pii` was replaced by a different data-collection option, and I'd rather keep the documented, well-known switch than guess the new semantics.
+
+## D-52 · /metrics (prometheus_client) and /ready
+
+**Chosen.** Counters and histograms update where things happen (`ANSWERS`, `WS_COMMAND_SECONDS` in the consumer, `HTTP_SECONDS` in a middleware labelled by route name). Gauges are computed at scrape time (`LiveCollector`): sockets and rooms from the hub, unfinished games from Postgres, Celery queue length from Redis (`LLEN`). Each source fails on its own, so a down Redis does not break the whole page. A separate registry (not the global one) keeps tests independent. `/metrics` is open unless `METRICS_TOKEN` is set; nginx returns 404 for it from outside. `/ready` checks Postgres (and Redis in Redis mode) and answers 503 if not ready; `/health` stays a database-free liveness check.
+
+**Alternatives.** django-prometheus (instruments every DB query and cache call: many series, few of them useful here, and it knows nothing about games); one metrics process for all instances (Prometheus already adds instances up).
+
+## D-53 · Production on one VPS: docker-compose.prod.yml, nginx with Let's Encrypt, scripts
+
+**Chosen.**
+- Backend image: multi-stage (a virtualenv built in `builder`, copied into a slim runtime), user `app` (uid 10001, no shell), admin static collected at build time, `HEALTHCHECK /health`.
+- nginx image: builds the frontend (`API_URL` build arg), serves it as an SPA and proxies the API to the `web` replicas (2, round-robin through Docker DNS) with WebSockets; gzip, HSTS/CSP/nosniff/frame/referrer headers, TLS 1.2+, `/metrics` hidden, `X-Request-ID` passed on.
+- One certificate for both domains through the webroot challenge; the `certbot` service renews it, nginx reloads every 6 h.
+- Only nginx publishes ports; Redis has AOF and a memory limit; every container's logs rotate.
+- `deploy/setup_server.sh`: Ubuntu updates and unattended upgrades, user `quiz`, SSH keys only (and only if a key is present, checked with `sshd -t`), ufw 22/80/443, Docker from Docker's repository, fail2ban.
+- `deploy/init_letsencrypt.sh`: the first certificate (throw-away self-signed → nginx → real).
+- `deploy/deploy.sh`: commit-tagged images, `pg_dump` backup, migrations once before the new version, `collectstatic`, `up`, nginx reload, wait for `/ready` through nginx, roll back to the previous commit on failure.
+
+**Checked here.** shellcheck clean. The rendered nginx template ran on a local nginx 1.24 (`http2 on` and IPv6 `listen` removed, as this nginx/sandbox lacks them) with a self-signed certificate in front of a real Django instance (prod settings, JSON logs) and the built frontend:
+- redirect to HTTPS, the ACME path;
+- SPA routes and all security headers;
+- gzip and immutable caching of assets;
+- `/ready` 200 with `X-Request-ID`, `/metrics` 404, admin static 200, TLS 1.1 refused;
+- WSS through nginx: a snapshot arrives; another Origin is closed with 4403; tokens are masked in the log.
+
+**Not checked here (no Docker in this environment).** The image builds, `docker compose config` and `nginx -t` in the real nginx 1.27 image — the new CI workflow `ops.yml` does exactly these. A real VPS, DNS and Let's Encrypt — the user's part (docs/DEPLOY_VPS.md).
+
+**Alternatives.** Kubernetes / Swarm (far more than one server needs); Caddy instead of nginx + certbot (automatic HTTPS, fewer moving parts — but the brief names nginx and certbot); Render as before (still works: `start.sh` keeps `RUN_MIGRATIONS`, and `/ready` is a better health check path there).
