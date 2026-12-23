@@ -1,5 +1,6 @@
 // Game state on the client: the last snapshot plus every event since.
-// A pure reducer: (state, action) -> new state. No network, no timers: easy to test.
+// Pure functions: (state, message) -> new state. No network, no timers: easy to test.
+// The Redux Toolkit slice (gameSlice.ts) is built on them.
 
 import type {
   AnswerGroup,
@@ -49,11 +50,6 @@ export interface GameView {
   // everyone
   lastError: { code: string; message: string } | null
 }
-
-export type GameAction =
-  | { type: 'server'; message: ServerMessage }
-  | { type: 'connection'; status: ConnectionStatus }
-  | { type: 'dismissError' }
 
 export const initialGameView: GameView = {
   ready: false,
@@ -113,19 +109,7 @@ export function fromSnapshot(snapshot: Snapshot, connection: ConnectionStatus): 
   }
 }
 
-export function gameReducer(state: GameView, action: GameAction): GameView {
-  switch (action.type) {
-    case 'connection':
-      // A new or lost connection: the view may be stale until the server sends a fresh snapshot.
-      return { ...state, connection: action.status, synced: false }
-    case 'dismissError':
-      return { ...state, lastError: null, lastRejection: null }
-    case 'server':
-      return applyMessage(state, action.message)
-  }
-}
-
-function applyMessage(state: GameView, message: ServerMessage): GameView {
+export function applyMessage(state: GameView, message: ServerMessage): GameView {
   switch (message.type) {
     case 'snapshot':
       return fromSnapshot(message.payload, state.connection)

@@ -1,30 +1,50 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Provider, useDispatch, useSelector } from 'react-redux'
 
 import { GameSocket } from '../realtime/GameSocket'
 import type { ClientMessageType } from '../realtime/protocol'
 import { GameContext, type FatalClose } from './context'
-import { gameReducer, initialGameView } from './gameReducer'
+import {
+  connectionChanged,
+  errorDismissed,
+  makeGameStore,
+  selectView,
+  serverMessage,
+  type GameDispatch,
+  type GameState,
+} from './gameSlice'
 
 /**
- * Opens the game socket for `url` and keeps the game view up to date.
- * Render it with key={url}: a new URL means a fresh provider with fresh state.
+ * Opens the game socket for `url` and keeps the game view up to date in a Redux store.
+ * Render it with key={url}: a new URL means a fresh provider with a fresh store.
  */
 export function GameProvider({ url, children }: { url: string; children: ReactNode }) {
-  const [view, dispatch] = useReducer(gameReducer, initialGameView)
+  // One store per open game: leaving the game page drops its whole state.
+  const [store] = useState(makeGameStore)
+  return (
+    <Provider store={store}>
+      <GameConnection url={url}>{children}</GameConnection>
+    </Provider>
+  )
+}
+
+function GameConnection({ url, children }: { url: string; children: ReactNode }) {
+  const dispatch = useDispatch<GameDispatch>()
+  const view = useSelector((state: GameState) => selectView(state))
   const [fatal, setFatal] = useState<FatalClose | null>(null)
   const socketRef = useRef<GameSocket | null>(null)
 
   useEffect(() => {
     const socket = new GameSocket({
       url,
-      onMessage: (message) => dispatch({ type: 'server', message }),
-      onStatus: (status) => dispatch({ type: 'connection', status }),
+      onMessage: (message) => dispatch(serverMessage(message)),
+      onStatus: (status) => dispatch(connectionChanged(status)),
       onFatal: (kind, code, reason) => setFatal({ kind, code, reason }),
     })
     socketRef.current = socket
     socket.connect()
     return () => socket.close()
-  }, [url])
+  }, [url, dispatch])
 
   const send = useCallback(
     (type: ClientMessageType, payload: Record<string, unknown> = {}) =>
@@ -32,7 +52,7 @@ export function GameProvider({ url, children }: { url: string; children: ReactNo
     [],
   )
   const clockOffset = useCallback(() => socketRef.current?.clockOffset ?? 0, [])
-  const dismissError = useCallback(() => dispatch({ type: 'dismissError' }), [])
+  const dismissError = useCallback(() => dispatch(errorDismissed()), [dispatch])
 
   const value = useMemo(
     () => ({ view, send, clockOffset, fatal, dismissError }),
