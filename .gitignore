@@ -45,3 +45,6 @@ frontend/blob-report/
 # Server-side deploy state (deploy/deploy.sh)
 .deployed
 backups/
+
+# Personal notes for the CV, not part of the project
+docs/RESUME_NOTES.md
