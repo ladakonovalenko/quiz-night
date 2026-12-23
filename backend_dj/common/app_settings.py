@@ -60,6 +60,10 @@ class AppSettings(BaseSettings):
     rest_join_per_minute: int = Field(default=60, ge=1)
     rest_auth_per_minute: int = Field(default=10, ge=1)
     rest_lookup_per_minute: int = Field(default=120, ge=1)
+    # Postgres connections per server process (psycopg pool); 0 = no pool. Keep
+    # (instances x this) + workers below the server's max_connections (often 100, or
+    # much less on small hosted plans).
+    db_pool_size: int = Field(default=10, ge=0, le=100)
     # Celery broker; empty = the same Redis as REDIS_URL.
     celery_broker_url: str = ""
     # Background cleanup: a lobby nobody started, or a game with no new question, for this
@@ -95,19 +99,26 @@ class AppSettings(BaseSettings):
         return self
 
 
-def database_config(url: str) -> dict[str, object]:
+def database_config(url: str, pool_size: int = 0) -> dict[str, object]:
     """DATABASE_URL -> Django DATABASES["default"] (psycopg 3).
 
     "sslmode" and the asyncpg spelling "ssl" both end up as libpq's sslmode.
+
+    Under ASGI every request runs in its own thread, so Django's persistent connections
+    (CONN_MAX_AGE) pile up one per thread until Postgres refuses new clients. Instead:
+    pool_size > 0 = psycopg's pool, at most that many connections per process, and a
+    request waits up to 10 s for a free one; 0 = a new connection per request.
     """
     parts = urlsplit(url)
     if parts.scheme.split("+")[0] not in {"postgres", "postgresql"}:
         raise ValueError("DATABASE_URL must be a PostgreSQL URL")
     query = dict(parse_qsl(parts.query))
-    options: dict[str, str] = {}
+    options: dict[str, object] = {}
     sslmode = query.get("sslmode") or query.get("ssl")
     if sslmode:
         options["sslmode"] = sslmode
+    if pool_size > 0:
+        options["pool"] = {"min_size": 1, "max_size": pool_size, "timeout": 10}
     return {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": unquote(parts.path.lstrip("/")),
@@ -116,9 +127,8 @@ def database_config(url: str) -> dict[str, object]:
         "HOST": parts.hostname or "",
         "PORT": str(parts.port or 5432),
         "OPTIONS": options,
-        # Keep connections between requests (dev/prod); ASGI code closes stale ones.
-        "CONN_MAX_AGE": 60,
-        "CONN_HEALTH_CHECKS": True,
+        "CONN_MAX_AGE": 0,  # required with the pool; see the docstring without it
+        "CONN_HEALTH_CHECKS": pool_size == 0,
     }
 
 

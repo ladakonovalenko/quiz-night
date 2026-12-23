@@ -39,6 +39,15 @@ def test_database_url_forms(url: str) -> None:
     assert config["OPTIONS"] == {"sslmode": "require"}
 
 
+def test_database_pool_bounds_connections_per_process() -> None:
+    url = "postgresql://u:p@h:5432/quiz"
+    pooled = database_config(url, pool_size=7)
+    assert pooled["OPTIONS"] == {"pool": {"min_size": 1, "max_size": 7, "timeout": 10}}
+    assert pooled["CONN_MAX_AGE"] == 0  # Django refuses persistent connections with a pool
+    plain = database_config(url)
+    assert plain["OPTIONS"] == {} and plain["CONN_MAX_AGE"] == 0
+
+
 def test_database_url_must_be_postgres() -> None:
     with pytest.raises(ValueError, match="PostgreSQL"):
         database_config("mysql://u:p@h/db")
