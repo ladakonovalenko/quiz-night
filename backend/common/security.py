@@ -26,6 +26,15 @@ def verify_password(password: str, password_hash: str) -> bool:
     return bcrypt.checkpw(encoded, password_hash.encode("ascii"))
 
 
+def is_password_hash(value: str) -> bool:
+    """True if `value` is a bcrypt hash verify_password can check (used before an import)."""
+    try:
+        bcrypt.checkpw(b"", value.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        return False
+    return True
+
+
 def generate_token() -> str:
     """32 random bytes, URL-safe. Shown to the client once, never stored."""
     return secrets.token_urlsafe(32)

@@ -8,8 +8,10 @@ variable or asked for without echo; it is never printed or saved.
     python scripts/backup.py --keep 8                 # keep the 8 newest copies, delete older ones
     python scripts/backup.py --url-env DATABASE_URL   # take the URL from another variable
 
-Uses the local `pg_dump` if it is installed (PostgreSQL 16+), otherwise Docker
-(`postgres:16-alpine`). The copy is in pg_dump's custom format: restore it with pg_restore
+Uses the local `pg_dump` if it is installed, otherwise Docker (`postgres:18-alpine`, or the
+image in PG_IMAGE). pg_dump cannot dump a server newer than itself (Render creates
+PostgreSQL 18 by default), so when the local one is too old the script retries in Docker.
+The copy is in pg_dump's custom format: restore it with pg_restore
 (see docs/AUDIT.md, section 7.8). After writing, the script lists the copy's contents with
 pg_restore --list and fails if the copy is empty or unreadable.
 """
@@ -56,9 +58,14 @@ def libpq_env(url: str) -> dict[str, str]:
     return env
 
 
-def tool(name: str, backups: Path, pg_env: dict[str, str]) -> list[str]:
-    """The local tool if installed, else the same tool inside postgres:16-alpine."""
-    if shutil.which(name):
+DEFAULT_IMAGE = "postgres:18-alpine"
+
+
+def tool(
+    name: str, backups: Path, pg_env: dict[str, str], *, docker_only: bool = False
+) -> list[str]:
+    """The local tool if installed, else the same tool inside a postgres image."""
+    if shutil.which(name) and not docker_only:
         return [name]
     if shutil.which("docker"):
         env_flags = [flag for key in pg_env for flag in ("-e", key)]  # values come from our env
@@ -69,7 +76,7 @@ def tool(name: str, backups: Path, pg_env: dict[str, str]) -> list[str]:
             *env_flags,
             "-v",
             f"{backups}:/backups",
-            "postgres:16-alpine",
+            os.environ.get("PG_IMAGE") or DEFAULT_IMAGE,
             name,
         ]
     raise SystemExit(
@@ -85,14 +92,12 @@ def run_backup(url: str, backups: Path, keep: int, now: datetime | None = None) 
     target = backups / name
 
     dump = tool("pg_dump", backups, pg_env)
+    result = _dump(dump, target, env)
+    if result.returncode != 0 and "version mismatch" in result.stderr and dump[0] != "docker":
+        print("The local pg_dump is older than the server; trying again in Docker.")
+        dump = tool("pg_dump", backups, pg_env, docker_only=True)
+        result = _dump(dump, target, env)
     path_arg = f"/backups/{name}" if dump[0] == "docker" else str(target)
-    result = subprocess.run(
-        [*dump, "--format=custom", "--no-owner", "--file", path_arg],
-        check=False,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
     if result.returncode != 0:
         target.unlink(missing_ok=True)
         raise SystemExit(f"pg_dump failed:\n{result.stderr.strip()}")
@@ -112,6 +117,17 @@ def run_backup(url: str, backups: Path, keep: int, now: datetime | None = None) 
     for old in removed:
         print(f"  removed old copy {old.name}")
     return target
+
+
+def _dump(dump: list[str], target: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    path_arg = f"/backups/{target.name}" if dump[0] == "docker" else str(target)
+    return subprocess.run(
+        [*dump, "--format=custom", "--no-owner", "--file", path_arg],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
 
 
 def rotate(backups: Path, keep: int) -> list[Path]:

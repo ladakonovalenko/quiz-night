@@ -4,6 +4,7 @@ Docker itself is not run here (CI's ops workflow builds the images and checks ng
 these tests read the files, so a careless edit is caught at once.
 """
 
+import json
 import re
 import shutil
 import subprocess
@@ -144,3 +145,18 @@ def test_nginx_never_logs_query_strings(conf: Path) -> None:
     assert logs and all(
         line.strip() == "off" or line.split()[-1] in {n for n, _ in formats} for line in logs
     ), logs
+
+
+def test_the_container_checks_its_environment_before_migrating() -> None:
+    """A bad variable stops the start, by name, before the database is touched."""
+    text = (ROOT / "backend" / "start.sh").read_text()
+    check = text.find("python -m common.env_check")
+    assert check != -1
+    assert check < text.find("manage.py migrate") < text.find("exec uvicorn")
+
+
+def test_vercel_no_longer_deploys_from_git() -> None:
+    """The app moved to the Render web service (D-68). The old Vercel project must not
+    build the new code: it would break the old site that a rollback returns to."""
+    config = json.loads((ROOT / "frontend" / "vercel.json").read_text())
+    assert config["git"]["deploymentEnabled"] is False

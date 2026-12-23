@@ -9,9 +9,19 @@ past the highest imported id.
 
 Safe by default: refuses to import into a database that already has hosts, and runs in
 one transaction (all or nothing). The source database is only read.
+
+    python manage.py import_legacy --source "..." --dry-run
+
+Without --source the URL is read from LEGACY_DATABASE_URL, so it never appears on a
+command line (shell history, the process list).
+
+does the whole import, checks it, prints the report and rolls everything back. The report
+compares the row count of every table with the source, names games that are not finished
+(they would continue on the new version) and hosts whose password hash Django cannot read.
 """
 
 import json
+import os
 from typing import Any
 
 import psycopg
@@ -19,6 +29,8 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.db import connection, transaction
 
 from accounts.models import Host
+from common.security import is_password_hash
+from games.models import Game
 
 # Parents before children (foreign keys). Columns present in both schemas.
 TABLES: list[tuple[str, list[str]]] = [
@@ -96,16 +108,32 @@ JSON_COLUMNS = {"quiz_snapshot", "groups", "leaderboard", "last_shown_scores"}
 BATCH = 500
 
 
+class _RollBack(Exception):
+    """Raised inside the transaction to undo a dry run."""
+
+
 class Command(BaseCommand):
     help = "Import all data from the FastAPI-era database (read-only on the source)."
 
     def add_arguments(self, parser: CommandParser) -> None:
-        parser.add_argument("--source", required=True, help="PostgreSQL URL of the old database")
+        parser.add_argument(
+            "--source",
+            help="PostgreSQL URL of the old database (default: $LEGACY_DATABASE_URL)",
+        )
+        parser.add_argument(
+            "--dry-run",
+            action="store_true",
+            help="import, check and print the report, then roll everything back",
+        )
 
     def handle(self, *args: Any, **options: Any) -> None:
         if Host.objects.exists():
             raise CommandError("This database already has hosts: import only into an empty one.")
-        source_url = options["source"].replace("postgresql+asyncpg://", "postgresql://")
+        dry_run = bool(options["dry_run"])
+        source_url = options["source"] or os.environ.get("LEGACY_DATABASE_URL", "")
+        if not source_url:
+            raise CommandError("Give the old database: --source URL or LEGACY_DATABASE_URL.")
+        source_url = source_url.replace("postgresql+asyncpg://", "postgresql://")
         try:
             source = psycopg.connect(source_url)
         except psycopg.Error as error:
@@ -113,15 +141,63 @@ class Command(BaseCommand):
             raise CommandError(
                 f"Cannot connect to the source database: {type(error).__name__}"
             ) from None
-        counts: dict[str, int] = {}
-        with source, transaction.atomic():
-            source.read_only = True
-            for table, columns in TABLES:
-                counts[table] = self._copy(source, table, columns)
-            self._move_sequences()
-        for table, count in counts.items():
-            self.stdout.write(f"{table:10} {count:6} rows")
-        self.stdout.write(self.style.SUCCESS("Import finished."))
+        report: list[str] = []
+        try:
+            with source, transaction.atomic():
+                source.read_only = True
+                for table, columns in TABLES:
+                    copied = self._copy(source, table, columns)
+                    expected = self._count(source, table)
+                    report.append(f"{table:10} {copied:6} rows (source {expected})")
+                    if copied != expected or self._count_here(table) != expected:
+                        raise CommandError(f"{table}: {copied} copied, the source has {expected}.")
+                report.extend(self._warnings())
+                if dry_run:
+                    raise _RollBack
+                # setval is not undone by a rollback, so it runs only for a real import.
+                self._move_sequences()
+        except _RollBack:
+            pass
+        for line in report:
+            self.stdout.write(line)
+        if dry_run:
+            self.stdout.write(
+                self.style.SUCCESS("Dry run: every table matches the source; nothing was written.")
+            )
+        else:
+            self.stdout.write(
+                self.style.SUCCESS("Import finished: every table matches the source.")
+            )
+
+    @staticmethod
+    def _count(source: psycopg.Connection[Any], table: str) -> int:
+        with source.cursor() as cursor:
+            cursor.execute(f"SELECT COUNT(*) FROM {table}")
+            row = cursor.fetchone()
+        return int(row[0]) if row else 0
+
+    @staticmethod
+    def _count_here(table: str) -> int:
+        with connection.cursor() as cursor:
+            cursor.execute(f"SELECT COUNT(*) FROM {table}")
+            row = cursor.fetchone()
+        return int(row[0]) if row else 0
+
+    @staticmethod
+    def _warnings() -> list[str]:
+        """What the person switching over should know before going on."""
+        unfinished = list(
+            Game.objects.exclude(status="finished").order_by("id").values_list("code", flat=True)
+        )
+        # Passwords are plain bcrypt, like the FastAPI version (D-25), not Django's format.
+        broken = [
+            email
+            for email, encoded in Host.objects.order_by("id").values_list("email", "password")
+            if not is_password_hash(encoded)
+        ]
+        lines = [f"Unfinished games: {len(unfinished)}" + _listed(unfinished)]
+        lines.append(f"Hosts whose password will not work: {len(broken)}" + _listed(broken))
+        return lines
 
     def _copy(self, source: psycopg.Connection[Any], table: str, columns: list[str]) -> int:
         column_list = ", ".join(columns)
@@ -159,3 +235,10 @@ class Command(BaseCommand):
                     f"SELECT setval(pg_get_serial_sequence('{table}', 'id'), "
                     f"COALESCE((SELECT MAX(id) FROM {table}), 0) + 1, false)"
                 )
+
+
+def _listed(items: list[str], limit: int = 10) -> str:
+    if not items:
+        return ""
+    more = f", … +{len(items) - limit}" if len(items) > limit else ""
+    return f" ({', '.join(items[:limit])}{more})"

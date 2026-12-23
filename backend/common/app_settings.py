@@ -24,6 +24,9 @@ class AppSettings(BaseSettings):
         env_file=("../.env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        # A startup error goes to the hosting logs: without this pydantic appends the input
+        # (the settings with their secrets) to the message.
+        hide_input_in_errors=True,
     )
 
     app_name: str = "Quiz Night API"
@@ -115,6 +118,9 @@ class AppSettings(BaseSettings):
     instance_name: str = ""
     # How many proxies in front of the app append to X-Forwarded-For (Render: 1, nginx: 1).
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+    # Set by Render on every web service (myapp.onrender.com). With the app and the API on
+    # one site (D-68) it is the default ALLOWED_HOSTS and FRONTEND_ORIGIN there.
+    render_external_hostname: str = ""
 
     @property
     def secure_cookies(self) -> bool:
@@ -132,14 +138,25 @@ class AppSettings(BaseSettings):
     def check_production_secrets(self) -> Self:
         # Fail fast instead of running prod with a guessable secret.
         if self.app_env == "prod":
+            # Every problem in one message: a deploy shows all of them, not one at a time.
+            problems = []
             for name, value, default in (
                 ("JWT_SECRET", self.jwt_secret, DEFAULT_JWT_SECRET),
                 ("DJANGO_SECRET_KEY", self.django_secret_key, DEFAULT_DJANGO_SECRET),
             ):
                 if value == default:
-                    raise ValueError(f"{name} must be set in production")
-                if len(value) < MIN_PROD_SECRET_LENGTH:
-                    raise ValueError(f"{name} must be at least {MIN_PROD_SECRET_LENGTH} characters")
+                    problems.append(f"{name} must be set in production")
+                elif len(value) < MIN_PROD_SECRET_LENGTH:
+                    problems.append(f"{name} must be at least {MIN_PROD_SECRET_LENGTH} characters")
+            host = self.render_external_hostname.strip()
+            if host:
+                for name, value in (
+                    ("allowed_hosts", host),
+                    ("frontend_origin", f"https://{host}"),
+                ):
+                    if name not in self.model_fields_set:
+                        setattr(self, name, value)
+                        self.model_fields_set.add(name)
             # Development defaults (any host, a local database and Redis, a localhost
             # frontend) must not slip into production unnoticed (audit S-06).
             required = ["allowed_hosts", "database_url", "frontend_origin"]
@@ -147,9 +164,11 @@ class AppSettings(BaseSettings):
                 required.append("redis_url")
             missing = [name.upper() for name in required if name not in self.model_fields_set]
             if missing:
-                raise ValueError(
+                problems.append(
                     f"set {', '.join(missing)} in production (the defaults are for development)"
                 )
+            if problems:
+                raise ValueError("; ".join(problems))
         return self
 
 
