@@ -64,6 +64,9 @@ class AppSettings(BaseSettings):
     # (instances x this) + workers below the server's max_connections (often 100, or
     # much less on small hosted plans).
     db_pool_size: int = Field(default=10, ge=0, le=100)
+    # Redis connections per server process. When all are busy, a command WAITS for one
+    # (up to the Redis timeout) instead of failing: a burst of answers just queues.
+    redis_max_connections: int = Field(default=100, ge=2, le=10_000)
     # Production HTTPS (config/settings/prod.py). HSTS tells browsers to use HTTPS only,
     # for this many seconds (0 = off); SSL_REDIRECT sends plain HTTP to HTTPS.
     hsts_seconds: int = Field(default=31_536_000, ge=0)

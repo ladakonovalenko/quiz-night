@@ -4,6 +4,8 @@
 """
 
 import copy
+import dataclasses
+from datetime import timedelta
 
 import pytest
 
@@ -58,6 +60,9 @@ EXPECTED_ALLOWED: set[tuple[type, Role, Phase]] = {
     (c.Finish, Role.HOST, Phase.ANSWER_REVEALED),
     (c.Finish, Role.HOST, Phase.LEADERBOARD),
     (c.SubmitAnswer, Role.TEAM, Phase.QUESTION_ACTIVE),
+    # Allowed by the table so a queued answer can be judged by its arrival time; the
+    # handler refuses anything that arrived after the close (test_deadline_fairness).
+    (c.SubmitAnswer, Role.TEAM, Phase.QUESTION_CLOSED),
     *((c.Timeout, Role.SYSTEM, phase) for phase in Phase),
     *((c.TeamJoined, Role.SYSTEM, phase) for phase in Phase if phase != Phase.FINISHED),
 }
@@ -82,6 +87,10 @@ def test_every_combination(command_type: type, role: Role, phase: Phase) -> None
     game = Game().drive_to(phase)
     before = copy.deepcopy(game.state)
     command = sample_command(command_type, game)
+    if isinstance(command, c.SubmitAnswer) and game.state.question_closed_at is not None:
+        # In QUESTION_CLOSED only an answer that arrived before the close may be applied.
+        arrived = game.state.question_closed_at - timedelta(milliseconds=1)
+        command = dataclasses.replace(command, received_at=arrived)
     allowed = (command_type, role, phase) in EXPECTED_ALLOWED
 
     table_errors = {ErrorCode.FORBIDDEN, ErrorCode.NOT_OWNER, RULES[command_type].wrong_phase}

@@ -230,18 +230,24 @@ The browser and load tests found three real bugs, now fixed and covered:
 deadline by the server clock**, so all answers arrive in one burst. Measured on **one 2-vCPU VM
 running everything** (nginx, the instances, PostgreSQL, Redis and Locust), so the numbers are relative:
 
-| Teams (games) | Instances | Answers accepted | Answer ack p95 | Question reaches everyone p95 |
-|---|---|---|---|---|
-| 30 (1) | 1 | 450 / 450 (3 runs) | 340–390 ms | 18–23 ms |
-| 30 (1) | 2 | 450 / 450 (3 runs) | 430–440 ms | 20–22 ms |
-| 150 (3) | 1 | **423 / 450** (27 `time_is_up`) | 2.2 s | 0.12 s |
-| 150 (3) | 2 | **450 / 450** | 1.2 s | 0.09 s |
-| 300 (6) | 1 | **592 / 900** (308 `time_is_up`) | 2.5 s | 0.09 s |
-| 300 (6) | 2 | **889 / 900** (11 `time_is_up`) | 2.1 s | 0.09 s |
+Fixed scenario, **3 runs per configuration, median (min–max)**; details and how to
+reproduce: [`docs/LOAD_TEST.md`](docs/LOAD_TEST.md).
 
-These are the audit's re-run. An earlier run the same day showed the same picture with 20–50 %
-faster acks; on one shared VM the absolute milliseconds are not stable, the 1-vs-2-instance
-difference is. **Reconnect storm** (every team drops and reconnects at once mid-question):
+| Teams | Instances | Answers accepted | Answer ack p95 |
+|---|---|---|---|
+| 30 | 1 | 90 / 90 (90–90) | 340 ms (310–370) |
+| 30 | 2 | 90 / 90 (90–90) | 480 ms (430–580) |
+| 150 | 1 | 450 / 450 (450–450) | 2.0 s (2.0–2.4) |
+| 150 | 2 | 450 / 450 (450–450) | 1.1 s (1.1–1.5) |
+| 300 | 1 | 900 / 900 (900–900) | 4.6 s (3.7–4.7) |
+| 300 | 2 | 900 / 900 (900–900) | 2.2 s (2.2–2.5) |
+
+No answer is lost any more. Before `next/01`, 1 117 answers across 18 runs were refused, and
+**every one of them had reached the server before the deadline**: they waited for the game
+lock and were judged by processing time. Now an answer is judged by when it arrived. What
+is left at 300 teams on one instance is a slow *acknowledgement* (p95 4.6 s), not a lost answer.
+
+**Reconnect storm** (audit run) (every team drops and reconnects at once mid-question):
 150 / 150 and 300 / 300 teams got their snapshot back, p95 0.39 s (150 teams, 2 instances)
 to 1.7 s (300 teams, 1 instance), with no failed reconnects.
 

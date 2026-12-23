@@ -1,5 +1,8 @@
 """Submitting answers: the deadline boundary, validation, re-submission."""
 
+import dataclasses
+from datetime import timedelta
+
 import pytest
 
 from games.engine import commands as c
@@ -59,6 +62,110 @@ def test_answer_after_close_is_rejected(active: Game) -> None:
 
     with pytest.raises(EngineError) as error:
         active.answer(TEAM_A, "Франко")
+
+    assert error.value.code == ErrorCode.QUESTION_CLOSED
+
+
+# ---------- judged by arrival time (an answer may wait for its turn) ----------
+
+
+def _queued(game: Game, team_id: int, arrived_s: float) -> c.SubmitAnswer:
+    """An answer that reached the server `arrived_s` seconds after the question started."""
+    question = game.state.current_question
+    assert question is not None and game.state.question_started_at is not None
+    arrived = game.state.question_started_at + timedelta(seconds=arrived_s)
+    return c.SubmitAnswer(question.id, "Франко", received_at=arrived)
+
+
+def test_answer_that_arrived_in_time_but_got_its_turn_late_is_accepted(active: Game) -> None:
+    command = _queued(active, TEAM_A, arrived_s=29.5)
+    active.clock.advance(seconds=31)
+
+    result = active.send(command, Actor.team(TEAM_A))
+
+    assert result.messages[0].type == "answer_accepted"
+    assert active.state.answers[11][TEAM_A].submitted_at == command.received_at
+
+
+def test_answer_that_arrived_after_the_deadline_is_rejected_whatever_its_turn(
+    active: Game,
+) -> None:
+    command = _queued(active, TEAM_A, arrived_s=30)
+    active.clock.advance(seconds=30)
+
+    with pytest.raises(EngineError) as error:
+        active.send(command, Actor.team(TEAM_A))
+
+    assert error.value.code == ErrorCode.TIME_IS_UP
+
+
+def test_arrival_time_after_now_is_not_trusted(active: Game) -> None:
+    """received_at is stamped by the server; a value from the future is clamped to now."""
+    command = _queued(active, TEAM_A, arrived_s=10)
+    active.clock.advance(seconds=31)  # now is past the deadline; "arrived" can't be later
+    future = dataclasses.replace(command, received_at=active.clock.now() + timedelta(hours=1))
+
+    with pytest.raises(EngineError) as error:
+        active.send(future, Actor.team(TEAM_A))
+
+    assert error.value.code == ErrorCode.TIME_IS_UP
+
+
+def test_timer_closed_while_the_answer_waited_it_still_counts(active: Game) -> None:
+    command = _queued(active, TEAM_A, arrived_s=29.9)
+    active.clock.advance(seconds=30.2)
+    active.send(c.Timeout(11), SYSTEM)  # the timer got the lock first
+
+    result = active.send(command, Actor.team(TEAM_A))
+
+    assert active.state.phase == Phase.QUESTION_CLOSED
+    assert result.messages[0].type == "answer_accepted"
+
+
+def test_host_closed_early_an_answer_that_arrived_after_the_close_is_rejected(
+    active: Game,
+) -> None:
+    active.clock.advance(seconds=10)
+    active.send(c.CloseQuestion())
+    command = _queued(active, TEAM_A, arrived_s=10.5)  # before ends_at, after the close
+
+    with pytest.raises(EngineError) as error:
+        active.send(command, Actor.team(TEAM_A))
+
+    assert error.value.code == ErrorCode.QUESTION_CLOSED
+
+
+def test_host_closed_early_an_answer_that_arrived_before_the_close_counts(
+    active: Game,
+) -> None:
+    command = _queued(active, TEAM_A, arrived_s=9.5)
+    active.clock.advance(seconds=10)
+    active.send(c.CloseQuestion())
+
+    assert active.send(command, Actor.team(TEAM_A)).messages[0].type == "answer_accepted"
+
+
+def test_after_the_review_opened_nothing_joins_the_answers(active: Game) -> None:
+    command = _queued(active, TEAM_A, arrived_s=29.9)
+    active.clock.advance(seconds=30.2)
+    active.send(c.Timeout(11), SYSTEM)
+    active.send(c.OpenReview())
+
+    with pytest.raises(EngineError) as error:
+        active.send(command, Actor.team(TEAM_A))
+
+    assert error.value.code == ErrorCode.QUESTION_CLOSED
+
+
+def test_close_time_unknown_after_a_rebuild_refuses_queued_answers(active: Game) -> None:
+    """A game rebuilt from Postgres after the close does not know when it closed."""
+    command = _queued(active, TEAM_A, arrived_s=29.9)
+    active.clock.advance(seconds=30.2)
+    active.send(c.Timeout(11), SYSTEM)
+    active.state.question_closed_at = None
+
+    with pytest.raises(EngineError) as error:
+        active.send(command, Actor.team(TEAM_A))
 
     assert error.value.code == ErrorCode.QUESTION_CLOSED
 

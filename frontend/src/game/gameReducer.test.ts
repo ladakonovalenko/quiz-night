@@ -146,6 +146,18 @@ describe('events', () => {
     expect(state.timer).toBeNull()
   })
 
+  it('an answer accepted after question_closed (it waited in the queue) is shown, phase stays closed', () => {
+    let state = send(teamInLobby(), {
+      type: 'question_started',
+      payload: { question, ends_at: 31_000, server_now: 1_000, remaining_ms: 30_000 },
+    })
+    state = send(state, { type: 'question_closed', payload: { question_id: 11, reason: 'timer' } })
+    state = send(state, { type: 'answer_accepted', payload: { question_id: 11, text: 'Франко', updated: false } })
+
+    expect(state.phase).toBe('question_closed')
+    expect(state.myAnswer?.text).toBe('Франко')
+  })
+
   it('answer_revealed gives the team its verdict and score', () => {
     let state = send(teamInLobby(), {
       type: 'answer_accepted',

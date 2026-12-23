@@ -118,7 +118,7 @@
 | `quizzes` | id, host_id → hosts (CASCADE), title, description, default_answer_time_sec (60), similarity_threshold (85), created_at, updated_at | CHECK 5–600, 50–100 |
 | `rounds` | id, quiz_id → quizzes (CASCADE), position (1…n без дірок), title | |
 | `questions` | id, round_id → rounds (CASCADE), position, text, correct_answer, accepted_variants `varchar(200)[]`, answer_time_sec (NULL = як у квізі), points, explanation | CHECK 1–10, 5–600 |
-| `games` | id, quiz_id → quizzes (**RESTRICT**), host_id → hosts (CASCADE), code, screen_token_hash, status, venue_name, created/started/finished_at; курсор: state_version, phase, question_index (−1), question_started_at, question_ends_at, quiz_snapshot JSONB, groups JSONB, leaderboard JSONB, last_shown_scores JSONB | CHECK status і phase; частковий unique `uq_games_active_code` (code WHERE status <> 'finished'); `ix_games_code` |
+| `games` | id, quiz_id → quizzes (**RESTRICT**), host_id → hosts (CASCADE), code, screen_token_hash, status, venue_name, created/started/finished_at; курсор: state_version, phase, question_index (−1), question_started_at, question_ends_at, question_closed_at (нове, міграція 0004, Етап 1), quiz_snapshot JSONB, groups JSONB, leaderboard JSONB, last_shown_scores JSONB | CHECK status і phase; частковий unique `uq_games_active_code` (code WHERE status <> 'finished'); `ix_games_code` |
 | `teams` | id, game_id → games (CASCADE), name, name_key, token_hash (unique), joined_at | unique `uq_teams_game_id_name_key` (game_id, name_key) |
 | `answers` | id, game_id → games (CASCADE), question_id → questions (**RESTRICT**), team_id → teams (CASCADE), raw_text, normalized_text, submitted_at, is_correct, points_awarded (0), judged_at | unique `uq_answers_game_question_team` |
 

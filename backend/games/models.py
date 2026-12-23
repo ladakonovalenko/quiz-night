@@ -50,6 +50,9 @@ class Game(models.Model):
     question_index = models.IntegerField(default=-1, db_default=-1)
     question_started_at = models.DateTimeField(null=True, blank=True)
     question_ends_at = models.DateTimeField(null=True, blank=True)
+    # When the current question was closed (host or timer): an answer that reached the
+    # server before it still counts if its turn comes later (see the engine's _submit).
+    question_closed_at = models.DateTimeField(null=True, blank=True)
     # What the engine froze at game start: {"title", "similarity_threshold", "questions"}.
     quiz_snapshot = models.JSONField(null=True, blank=True)
     groups = models.JSONField(default=list)

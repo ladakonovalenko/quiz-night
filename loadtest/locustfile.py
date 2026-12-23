@@ -21,6 +21,15 @@ Measured (Locust "requests", type WS):
                                 (counted from receiving question_started + remaining_ms;
                                 below 0 is shown as 0)
 
+Every answer a team should send ends in exactly one outcome, printed at the end and saved
+as <csv prefix>_answers.json (--csv given):
+    accepted | rejected:<reason> | server error:<code> | connection lost
+    | no reply (nothing by the time the answer was revealed)
+    | send failed | not sent (the team never got the question or never sent)
+With --metrics-urls (each instance's /metrics, reached directly, not through nginx) the
+server's own view is added: rejected answers split by whether they REACHED the server
+before or after the deadline (quiz_answer_rejections_total), and the lock wait.
+
 Run (all users come from one IP, so the servers need REST_JOIN_PER_MINUTE and
 WS_HANDSHAKES_PER_MINUTE above the number of teams; --run-time is a safety stop):
     locust -f loadtest/locustfile.py --headless -u 30 -r 30 --host http://localhost:8000 \
@@ -29,9 +38,12 @@ WS_HANDSHAKES_PER_MINUTE above the number of teams; --run-time is a safety stop)
 
 import json
 import random
+import re
+import statistics
 import threading
 import time
 import uuid
+from collections import Counter
 from typing import Any, ClassVar
 
 import gevent
@@ -59,6 +71,15 @@ class Run:
     games: ClassVar[list[Game]] = []
     next_team = 0
     lock = threading.Lock()
+    outcomes: ClassVar[Counter[str]] = Counter()
+    expected = 0  # answers the run should produce: teams x questions
+    lead_ms: ClassVar[list[float]] = []  # client: ms before ends_at an answer was sent
+    metrics_before: ClassVar[dict[str, dict[str, float]]] = {}
+
+
+def _outcome(name: str) -> None:
+    with RUN.lock:
+        RUN.outcomes[name] += 1
 
 
 RUN = Run()
@@ -70,6 +91,12 @@ def _options(parser: Any) -> None:
     parser.add_argument("--answer-time", type=int, default=10, help="seconds per question")
     parser.add_argument("--before", type=float, default=2.0, help="answer this many s early")
     parser.add_argument("--teams-per-game", type=int, default=50, help="the server allows 50")
+    parser.add_argument("--seed", type=int, default=1, help="fixes the per-team send jitter")
+    parser.add_argument(
+        "--metrics-urls",
+        default="",
+        help="comma-separated /metrics URLs of every instance, for the server's view",
+    )
     parser.add_argument(
         "--storm-question",
         type=int,
@@ -94,10 +121,81 @@ def _fire(env: Environment, name: str, ms: float, error: str | None = None) -> N
     )
 
 
+_SAMPLE = re.compile(r"^(quiz_[a-z_]+)(\{[^}]*\})? ([0-9.e+-]+)$")
+
+
+def _scrape(url: str) -> dict[str, float]:
+    """The quiz_* samples of one /metrics page: 'name{labels}' -> value."""
+    text = requests.get(url, timeout=10).text
+    samples = {}
+    for line in text.splitlines():
+        match = _SAMPLE.match(line)
+        if match:
+            samples[match.group(1) + (match.group(2) or "")] = float(match.group(3))
+    return samples
+
+
+def _server_delta(urls: list[str]) -> dict[str, float]:
+    """quiz_* counters over the run, summed over all instances."""
+    total: Counter[str] = Counter()
+    for url in urls:
+        after = _scrape(url)
+        before = RUN.metrics_before.get(url, {})
+        for key, value in after.items():
+            total[key] += value - before.get(key, 0.0)
+    return dict(total)
+
+
+@events.test_stop.add_listener
+def _report(environment: Environment, **_: Any) -> None:
+    options = environment.parsed_options
+    assert options is not None
+    with RUN.lock:
+        outcomes = Counter(RUN.outcomes)
+        lead = list(RUN.lead_ms)
+    sent = sum(outcomes.values())
+    outcomes["not sent"] = max(0, RUN.expected - sent)
+    report: dict[str, Any] = {"expected": RUN.expected, "outcomes": dict(outcomes)}
+    if lead:
+        report["client_lead_ms"] = {
+            "min": min(lead),
+            "median": statistics.median(lead),
+            "max": max(lead),
+        }
+    urls = [u for u in options.metrics_urls.split(",") if u]
+    if urls:
+        delta = _server_delta(urls)
+        rejections = {
+            key.removeprefix("quiz_answer_rejections_total"): value
+            for key, value in delta.items()
+            if key.startswith("quiz_answer_rejections_total") and value
+        }
+        report["server"] = {
+            "accepted": delta.get('quiz_answers_total{result="accepted"}', 0.0),
+            "rejected": delta.get('quiz_answers_total{result="rejected"}', 0.0),
+            "rejections": rejections,
+            "lock_wait_count": delta.get("quiz_game_lock_wait_seconds_count", 0.0),
+            "lock_wait_sum_s": delta.get("quiz_game_lock_wait_seconds_sum", 0.0),
+            "lock_wait_over_1s": delta.get("quiz_game_lock_wait_seconds_count", 0.0)
+            - delta.get('quiz_game_lock_wait_seconds_bucket{le="1.0"}', 0.0),
+            "lock_wait_over_2s": delta.get("quiz_game_lock_wait_seconds_count", 0.0)
+            - delta.get('quiz_game_lock_wait_seconds_bucket{le="2.0"}', 0.0),
+        }
+    print("ANSWERS " + json.dumps(report, sort_keys=True))
+    prefix = getattr(options, "csv_prefix", None)
+    if prefix:
+        with open(f"{prefix}_answers.json", "w", encoding="utf-8") as file:
+            json.dump(report, file, indent=2, sort_keys=True)
+
+
 @events.test_start.add_listener
 def _create_games(environment: Environment, **_: Any) -> None:
     options = environment.parsed_options
     assert options is not None
+    RUN.outcomes.clear()
+    RUN.lead_ms.clear()
+    RUN.expected = options.num_users * options.questions
+    RUN.metrics_before = {u: _scrape(u) for u in options.metrics_urls.split(",") if u}
     RUN.host_url = (environment.host or "http://localhost:8000").rstrip("/")
     users, per_game = options.num_users, options.teams_per_game
     unique = uuid.uuid4().hex[:10]
@@ -204,7 +302,10 @@ class Team(User):
         per_game = self.environment.parsed_options.teams_per_game  # type: ignore[union-attr]
         with RUN.lock:
             self.game = RUN.games[RUN.next_team // per_game]
+            index = RUN.next_team
             RUN.next_team += 1
+        seed = self.environment.parsed_options.seed  # type: ignore[union-attr]
+        self.random = random.Random(seed * 100_003 + index)  # the same jitter every run
         name = f"Team {uuid.uuid4().hex[:8]}"
         response = requests.post(
             f"{RUN.host_url}/join/{self.game.code}", json={"name": name}, timeout=30
@@ -222,6 +323,7 @@ class Team(User):
         waited_ms = (time.time() - self.joined_at) * 1000
         _fire(self.environment, "join -> lobby snapshot", waited_ms, error)
         self.pending: dict[int, float] = {}  # question id -> local time the answer was sent
+        self.ends_at: dict[int, float] = {}  # question id -> deadline on our clock
         with RUN.lock:
             self.game.connected += 1
         self.reader = gevent.spawn(self._read)
@@ -262,7 +364,11 @@ class Team(User):
             try:
                 message = json.loads(self.ws.recv())
             except (websocket.WebSocketException, OSError, ValueError):
-                return  # the socket closed (end of the run) or sent something unreadable
+                # The socket closed (a storm, the end of the run) or sent something unreadable.
+                for _ in list(self.pending):
+                    self.pending.popitem()
+                    _outcome("connection lost")
+                return
             received = time.time()
             kind, payload = message["type"], message["payload"]
             if kind == "question_started":
@@ -272,8 +378,9 @@ class Team(User):
                     _fire(env, "question_started fan-out", (received - sent) * 1000)
                 offset_ms = payload["server_now"] - received * 1000  # server clock - ours
                 send_at = (payload["ends_at"] - before_ms - offset_ms) / 1000
+                self.ends_at[question["id"]] = (payload["ends_at"] - offset_ms) / 1000
                 gevent.spawn_later(
-                    max(0.0, send_at - time.time()) + random.uniform(0, 0.05),
+                    max(0.0, send_at - time.time()) + self.random.uniform(0, 0.05),
                     self._answer,
                     question["id"],
                     question["number"],
@@ -288,24 +395,47 @@ class Team(User):
                 sent = self.pending.pop(payload["question_id"], None)
                 if sent is not None:
                     _fire(env, "submit -> accepted", (received - sent) * 1000)
+                    _outcome("accepted")
             elif kind == "answer_rejected":
                 for question_id, sent in list(self.pending.items()):
                     self.pending.pop(question_id)
                     _fire(env, "submit -> accepted", (received - sent) * 1000, payload["reason"])
+                    _outcome(f"rejected:{payload['reason']}")
+            elif kind == "error":
+                # A server-side error in reply to our answer (rate limit, internal error, lost
+                # state): only answers are sent by teams, so it belongs to the pending one.
+                for question_id, sent in list(self.pending.items()):
+                    self.pending.pop(question_id)
+                    reason = f"server error:{payload.get('code', '?')}"
+                    _fire(env, "submit -> accepted", (received - sent) * 1000, reason)
+                    _outcome(reason)
             elif kind == "question_closed":
                 if self.close_due is not None:  # we saw this question start
                     _fire(env, "timer close lag", max(0.0, received - self.close_due) * 1000)
+                # Not the end of a pending answer: one that arrived in time may still be
+                # accepted after the close (it waited for the game lock).
+            elif kind in ("answer_revealed", "game_finished"):
                 for question_id, sent in list(self.pending.items()):  # never answered
                     self.pending.pop(question_id)
                     _fire(env, "submit -> accepted", (received - sent) * 1000, "no reply")
+                    _outcome("no reply")
 
     def _answer(self, question_id: int, number: int) -> None:
-        self.pending[question_id] = time.time()
-        self.ws.send(
-            json.dumps(
-                {
-                    "type": "submit_answer",
-                    "payload": {"question_id": question_id, "text": f"answer {number}"},
-                }
+        now = time.time()
+        ends_at = self.ends_at.get(question_id)
+        if ends_at is not None:
+            with RUN.lock:
+                RUN.lead_ms.append((ends_at - now) * 1000)
+        self.pending[question_id] = now
+        try:
+            self.ws.send(
+                json.dumps(
+                    {
+                        "type": "submit_answer",
+                        "payload": {"question_id": question_id, "text": f"answer {number}"},
+                    }
+                )
             )
-        )
+        except (websocket.WebSocketException, OSError):
+            self.pending.pop(question_id, None)
+            _outcome("send failed")

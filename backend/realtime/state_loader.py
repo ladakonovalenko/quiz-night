@@ -101,6 +101,7 @@ def _rebuild_from_cursor(game: Game) -> GameState:
     state.question_index = game.question_index
     state.question_started_at = game.question_started_at
     state.question_ends_at = game.question_ends_at
+    state.question_closed_at = game.question_closed_at
     state.groups = tuple(parse_group(g) for g in game.groups)
     state.leaderboard = tuple(parse_standing(s) for s in game.leaderboard)
     state.last_shown_scores = {int(k): v for k, v in game.last_shown_scores.items()}

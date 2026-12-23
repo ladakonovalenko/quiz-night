@@ -82,6 +82,7 @@ def cursor_values(old: GameState, new: GameState) -> dict[str, Any]:
         "question_index": new.question_index,
         "question_started_at": new.question_started_at,
         "question_ends_at": new.question_ends_at,
+        "question_closed_at": new.question_closed_at,
     }
     if old.phase == Phase.LOBBY and new.phase != Phase.LOBBY:
         values["quiz_snapshot"] = {

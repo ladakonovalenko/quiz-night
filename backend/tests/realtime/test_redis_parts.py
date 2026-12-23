@@ -294,3 +294,31 @@ async def test_client_that_leaves_during_snapshot_is_not_kept(live_app: QuizApp)
         await hub.connect(connection)
 
     assert hub.connections.connections(game["id"]) == []  # no dead connection left behind
+
+
+# ---------- the connection pool waits instead of failing (load test, 300 teams) ----------
+
+
+async def test_a_burst_bigger_than_the_pool_waits_for_connections(redis_prefix: str) -> None:
+    """redis-py 8 caps a pool at 100 connections and RAISES "Too many connections" past
+    that: 51 of 900 answers failed with internal_error at 300 teams on one instance.
+    The hub's client uses a blocking pool: the burst queues for a free connection."""
+    from realtime.app import redis_client
+
+    settings = Settings(
+        state_store="redis",
+        redis_url=TEST_REDIS_URL,
+        redis_prefix=redis_prefix,
+        redis_max_connections=5,
+    )
+    client = redis_client(settings)
+    try:
+        results = await asyncio.gather(*(client.incr(f"{redis_prefix}:burst") for _ in range(200)))
+        assert sorted(results) == list(range(1, 201))
+        assert client.connection_pool.max_connections == 5
+    finally:
+        await client.aclose()
+
+
+def test_the_pool_size_is_a_setting() -> None:
+    assert Settings().redis_max_connections == 100

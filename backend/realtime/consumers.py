@@ -5,9 +5,12 @@ from the hub, then forwards incoming messages to the hub as engine commands and 
 group events to the browser — only those meant for its role (and team).
 """
 
+import dataclasses
 import json
 import logging
 import time
+from collections.abc import Awaitable
+from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -16,9 +19,10 @@ from channels.generic.websocket import AsyncWebsocketConsumer
 from pydantic import ValidationError
 
 from common.client_ip import client_ip_from_scope
-from common.metrics import ANSWERS, WS_COMMAND_SECONDS
+from common.metrics import ANSWER_REJECTIONS, ANSWERS, WS_COMMAND_SECONDS
 from common.observability import game_code_var
 from common.runtime import SCOPE_KEY, Runtime
+from games.engine import commands as c
 from games.engine.clock import to_ms
 from games.engine.errors import EngineError
 from games.engine.state import Role
@@ -169,12 +173,15 @@ class GameConsumer(AsyncWebsocketConsumer):
     async def receive(self, text_data: str | None = None, bytes_data: bytes | None = None) -> None:
         if self.connection is None:
             return
+        received_at = self.hub.clock.now()  # before any waiting: when it reached us
         raw = text_data if text_data is not None else (bytes_data or b"").decode("utf-8", "replace")
-        reply = await self._handle_text(self.connection, raw)
+        reply = await self._handle_text(self.connection, raw, received_at)
         if reply is not None:
             await self._send_json(reply)
 
-    async def _handle_text(self, connection: Connection, raw: str) -> dict[str, Any] | None:
+    async def _handle_text(
+        self, connection: Connection, raw: str, received_at: datetime
+    ) -> dict[str, Any] | None:
         """A direct reply for the sender, or None. Never raises for bad input."""
         max_bytes = self.runtime.settings.ws_max_message_bytes
         if len(raw.encode("utf-8")) > max_bytes:
@@ -198,6 +205,12 @@ class GameConsumer(AsyncWebsocketConsumer):
             return error_message("invalid_message", short_validation_error(error))
 
         is_answer = envelope.type == "submit_answer" and connection.actor.role == Role.TEAM
+        in_flight = isinstance(command, c.SubmitAnswer) and is_answer
+        if isinstance(command, c.SubmitAnswer):
+            command = dataclasses.replace(command, received_at=received_at)
+        if in_flight:
+            # Counted only if counting worked: a Redis blip must not lose the answer.
+            in_flight = await self._safely(self.hub.answer_arrived(connection.game_id))
         started = time.perf_counter()
         try:
             await self.hub.handle(connection.game_id, connection.actor, command)
@@ -206,6 +219,7 @@ class GameConsumer(AsyncWebsocketConsumer):
         except EngineError as error:
             if is_answer:
                 ANSWERS.labels("rejected").inc()
+                await self._count_rejection(connection, command, error, received_at)
                 # Answers get their own, friendlier rejection message.
                 return message(
                     "answer_rejected", {"reason": error.code.value, "message": error.message}
@@ -218,7 +232,32 @@ class GameConsumer(AsyncWebsocketConsumer):
             return error_message("internal_error", "Something went wrong, try again")
         finally:
             WS_COMMAND_SECONDS.labels(envelope.type).observe(time.perf_counter() - started)
+            if in_flight:  # a miss only delays a review, by at most a few seconds
+                await self._safely(self.hub.answer_done(connection.game_id))
         return None
+
+    @staticmethod
+    async def _safely(step: Awaitable[None]) -> bool:
+        try:
+            await step
+        except Exception:
+            logger.warning("Counting an answer in flight failed", exc_info=True)
+            return False
+        return True
+
+    async def _count_rejection(
+        self, connection: Connection, command: object, error: EngineError, received_at: datetime
+    ) -> None:
+        """Was a rejected answer late when it reached us, or did it become late waiting?"""
+        arrived = "unknown"
+        if isinstance(command, c.SubmitAnswer):
+            try:
+                deadline = await self.hub.question_deadline(connection.game_id, command.question_id)
+            except Exception:  # only a metric: never fail the reply because of it
+                deadline = None
+            if deadline is not None:
+                arrived = "before_deadline" if received_at < deadline else "after_deadline"
+        ANSWER_REJECTIONS.labels(error.code.value, arrived).inc()
 
     # ---------- outgoing (group events) ----------
 
