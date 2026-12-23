@@ -43,7 +43,20 @@ def build_game_report(game_id: int) -> str:
 
 
 def schedule_report(game_id: int) -> None:
-    """Queue the report after the current transaction commits; never break the game."""
+    """The report after the current transaction commits; never breaks the game.
+
+    BACKGROUND_TASKS=celery: queued for the worker. inline (no worker): built here.
+    """
+    if settings.APP.background_tasks == "inline":
+
+        def build_here() -> None:
+            try:
+                build_game_report.apply(args=[game_id])
+            except Exception:  # the host can still download it: built on demand
+                logger.warning("Could not build the report of game %s", game_id, exc_info=True)
+
+        transaction.on_commit(build_here)
+        return
 
     def enqueue() -> None:
         try:

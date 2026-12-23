@@ -153,6 +153,11 @@ def test_changed_answers_finds_new_and_modified_only() -> None:
         ),
         ("/ws/games/K7MP4Q?team_token=Zx_9-abc", "/ws/games/K7MP4Q?team_token=***"),
         ("/ws/games/A?screen_token=s3cr3t&x=1", "/ws/games/A?screen_token=***&x=1"),
+        # The host's one-time WebSocket ticket (S-08): short-lived, still never logged.
+        (
+            '"WebSocket /ws/games/A?ticket=U0m5mGvE03PP" [accepted]',
+            '"WebSocket /ws/games/A?ticket=***" [accepted]',
+        ),
         ("/health", "/health"),
     ],
 )

@@ -109,6 +109,10 @@ class AppSettings(BaseSettings):
     metrics_token: str = ""
     # Celery broker; empty = the same Redis as REDIS_URL.
     celery_broker_url: str = ""
+    # celery: a worker and beat do the report and the clean-up. inline: no worker (Render
+    # free); the web process builds the report and runs the clean-up itself (games/background).
+    background_tasks: Literal["celery", "inline"] = "celery"
+    cleanup_interval_seconds: int = Field(default=3600, ge=60)
     # Background cleanup: a lobby nobody started, or a game with no new question, for this
     # many hours is finished automatically (its live state in Redis is dropped too).
     stale_lobby_hours: int = Field(default=12, ge=1)

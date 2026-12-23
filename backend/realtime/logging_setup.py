@@ -7,7 +7,7 @@ prints the full path. This filter replaces token values with *** before writing.
 import logging
 import re
 
-_TOKEN_IN_QUERY = re.compile(r"((?:token|team_token|screen_token)=)[^&\s\"']+")
+_TOKEN_IN_QUERY = re.compile(r"((?:token|team_token|screen_token|ticket)=)[^&\s\"']+")
 
 
 def redact(text: str) -> str:

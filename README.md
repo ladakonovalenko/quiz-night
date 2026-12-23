@@ -313,7 +313,7 @@ sequenceDiagram
 **Security notes:**
 - Passwords: bcrypt (≤ 72 bytes enforced). Team and screen tokens are 32 random bytes, and only their SHA-256 is stored.
 - A host only ever sees their own data: foreign ids answer 404, never 403. The same holds in the admin.
-- Tokens in WebSocket URLs are masked in every log line (`token=***`) and in Sentry events. The projector link keeps its token in the URL fragment (`#t=…`).
+- Tokens and the host's one-time tickets in WebSocket URLs are masked in every log line (`token=***`, `ticket=***`) and in Sentry events. The projector link keeps its token in the URL fragment (`#t=…`).
 - Limits:
   - 5 messages/s per connection, 8 KB per message, 200-character answers, 50 teams per game;
   - per-IP limits on login, joining and new WebSockets, shared between instances through Redis;
@@ -322,7 +322,7 @@ sequenceDiagram
 
 ## Deployment and operations
 
-- **Simplest:** one Render Blueprint ([`render.yaml`](render.yaml)): the app, the API and WebSockets in one web service, a Celery worker, Key Value and Postgres — [docs/deploy.md](docs/deploy.md). Switching an existing deployment over, with a backup, a rehearsal and a rollback: [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md).
+- **Simplest:** one Render Blueprint ([`render.yaml`](render.yaml)): the app, the API and WebSockets in one web service with Key Value and Postgres; without a paid worker the web service builds the reports and cleans up itself (`BACKGROUND_TASKS=inline`, D-71) — [docs/deploy.md](docs/deploy.md). Switching an existing deployment over, with a backup, a rehearsal and a rollback: [docs/DEPLOY_CHECKLIST.md](docs/DEPLOY_CHECKLIST.md).
 - **Own server:** [docs/DEPLOY_VPS.md](docs/DEPLOY_VPS.md). Prepared and checked, not yet deployed.
   - `docker-compose.prod.yml`: nginx with HTTPS (Let's Encrypt), two API instances, Celery, Postgres and Redis without public ports.
   - `deploy/setup_server.sh`: Ubuntu hardening — SSH keys only, ufw 22/80/443, a separate user, Docker, fail2ban.
