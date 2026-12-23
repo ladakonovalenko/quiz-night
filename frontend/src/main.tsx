@@ -19,3 +19,11 @@ createRoot(rootElement).render(
     <App />
   </StrictMode>,
 )
+
+// PWA: the service worker keeps the app shell, so the app opens without a network
+// (public/sw.js). Only in a production build: in development Vite serves changing files.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch((error: unknown) => console.warn('Service worker:', error))
+  })
+}

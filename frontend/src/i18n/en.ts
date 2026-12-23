@@ -12,6 +12,7 @@ export const en: Messages = {
   appName: 'Quiz Night',
 
   common: {
+    offline: 'No connection. The app works again as soon as you are back online',
     save: 'Save',
     saving: 'Saving…',
     cancel: 'Cancel',

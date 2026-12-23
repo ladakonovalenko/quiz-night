@@ -3,6 +3,7 @@ export const uk = {
   appName: 'Quiz Night',
 
   common: {
+    offline: 'Немає з’єднання. Застосунок запрацює, щойно мережа повернеться',
     save: 'Зберегти',
     saving: 'Зберігаю…',
     cancel: 'Скасувати',
