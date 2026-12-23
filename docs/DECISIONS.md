@@ -407,3 +407,31 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Alternatives.** Async views (DRF has no native async support; adrf is an extra library), `sync_to_async` around ORM calls.
 
 **Why.** The ORM is synchronous; REST traffic is small (editing quizzes, joining). The hot path — answers during a game — goes over WebSocket, not REST.
+
+## D-35 · Channels consumer + the same GameHub
+
+**Chosen.** `realtime/consumers.py` `GameConsumer` replaces the FastAPI WebSocket endpoint and does the same checks in the same order (Origin → handshakes per IP → token → connection limit → snapshot). Behind it the `GameHub` from the FastAPI version is kept almost line by line: per-game lock, `engine.apply`, Postgres first, then the state store, then publish; the question timer runs in the server process with a Redis claim. Only its database access changed (Django ORM in worker threads, `realtime/db.py`). WebSocket messages are still validated with the same pydantic models (`realtime/protocol.py`), so error texts are identical.
+
+**Alternatives.** Put the game logic into the consumer (the usual Channels tutorial shape); DRF serializers for WebSocket messages.
+
+**Why.** The hub is already tested against hundreds of cases (restarts, two instances, races); rewriting it would mean re-finding those bugs. The consumer is the thin "transport" part, which is exactly what Channels is for.
+
+**Delivery.** One Channels group per game (`<prefix>.game.<id>`). The hub sends one `game.batch` event per state change; each consumer forwards only the messages for its role and team and skips versions already contained in its snapshot. The consumer joins the group *before* asking for the snapshot, so nothing between the two is lost.
+
+**Found while porting.** Starlette's test client cancels the app task right after sending `websocket.disconnect`; Channels' default disconnect awaited `group_discard` first, so the hub never heard that the socket was gone and the next connection of that team got 4409. The consumer now frees its slot synchronously first, and also in a `finally` around the whole consumer (a cancelled task on server shutdown behaves the same way).
+
+## D-36 · channels-redis pub/sub layer, one layer per app instance
+
+**Chosen.** `RedisPubSubChannelLayer` with prefix `<REDIS_PREFIX>:asgi` when `STATE_STORE=redis`, `InMemoryChannelLayer` otherwise. Each `create_app()` registers its own layer under its own alias, and its consumers use it.
+
+**Alternatives.** `channels_redis.core.RedisChannelLayer` (the default in the docs).
+
+**Why.** The core layer keeps group membership in Redis keys. The test "Redis loses all its data mid-question" (Render's free Key Value restarts without persistence) failed with it: sockets stayed open but stopped receiving events, because their group memberships were gone. The pub/sub layer, like the old psubscribe broadcaster, keeps no state in Redis keys, so the same test passes. Per-app layers let one test run two "server instances" in one process.
+
+## D-37 · Tests: the old WebSocket suite on Starlette's TestClient + Channels' communicator
+
+**Chosen.** All 113 WebSocket scenario tests of the FastAPI version run unchanged against the Django app through Starlette's `TestClient` (it speaks plain ASGI), in both memory and Redis mode. New tests in `tests/ws/test_channels_communicator.py` use `channels.testing.WebsocketCommunicator`. `QuizApp.state` exposes `hub`, `redis`, `settings` like the FastAPI app did, so the tests did not need rewriting.
+
+**Why.** The same tests passing on both backends is the strongest proof of parity; rewriting them for the communicator would have tested the new code with new (possibly wrong) expectations.
+
+**Checked live.** The audit's 15 protocol probes (`/tmp/audit/probe.py`) against two uvicorn processes of the Django app sharing Redis: 15/15, including killing one server mid-question (the team reconnects to the other one and the timer still closes the question).
