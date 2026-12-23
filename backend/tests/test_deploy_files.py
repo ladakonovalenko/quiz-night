@@ -125,3 +125,22 @@ def test_deploy_migrates_before_starting_and_checks_health() -> None:
     ready = text.index("until curl")
     assert migrate < start < ready
     assert "pg_dump" in text  # a backup before migrations
+
+
+@pytest.mark.parametrize(
+    "conf",
+    [NGINX, ROOT / "deploy" / "nginx" / "scaling.conf"],
+    ids=lambda p: p.name,
+)
+def test_nginx_never_logs_query_strings(conf: Path) -> None:
+    """WebSocket tokens (the host's JWT too) travel in the query string. nginx's default
+    log format writes $request, i.e. the whole URL with them (audit S-03)."""
+    text = conf.read_text()
+    formats = re.findall(r"log_format\s+(\w+)\s+([^;]+);", text)
+    assert formats, "a log_format of our own"
+    for _name, fmt in formats:
+        assert not re.search(r"\$(request|request_uri|args|query_string|arg_\w+)\b", fmt), fmt
+    logs = re.findall(r"access_log\s+([^;]+);", text)
+    assert logs and all(
+        line.strip() == "off" or line.split()[-1] in {n for n, _ in formats} for line in logs
+    ), logs
