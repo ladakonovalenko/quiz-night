@@ -43,6 +43,21 @@ export async function request<T>(
   return data as T
 }
 
+/** GET a file (e.g. the CSV report): the body as a Blob, errors as ApiError. */
+export async function requestFile(path: string, token: string): Promise<Blob> {
+  let response: Response
+  try {
+    response = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${token}` } })
+  } catch {
+    throw new ApiError(0, 'network_error', 'Network error')
+  }
+  if (!response.ok) {
+    const data: unknown = await response.json().catch(() => null)
+    throw toApiError(response.status, data)
+  }
+  return response.blob()
+}
+
 function toApiError(status: number, data: unknown): ApiError {
   // Every API error, validation (422) included: {"error": {"code", "message"}}.
   if (data && typeof data === 'object' && 'error' in data) {
