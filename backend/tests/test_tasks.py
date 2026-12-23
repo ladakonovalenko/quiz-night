@@ -199,6 +199,6 @@ def test_report_cells_cannot_become_spreadsheet_formulas() -> None:
     tasks.build_game_report.delay(game.id)
     table = rows(GameReport.objects.get(game=game).content)
     cells = [cell for row in table for cell in row]
-    assert "'=HYPERLINK(\"http://x\",\"win\")" in cells
+    assert '\'=HYPERLINK("http://x","win")' in cells
     assert "'+SUM(1,2)" in cells
     assert not [c for c in cells if c[:1] in ("=", "+", "-", "@", "\t", "\r")]
