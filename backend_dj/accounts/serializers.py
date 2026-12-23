@@ -46,9 +46,10 @@ class HostSerializer(serializers.ModelSerializer[Host]):
     class Meta:
         model = Host
         fields = ["id", "email", "display_name", "created_at"]
+        read_only_fields = fields
 
 
 class TokenResponseSerializer(serializers.Serializer):
     access_token = serializers.CharField()
-    token_type = serializers.CharField(default="bearer")
+    token_type = serializers.ChoiceField(choices=["bearer"], default="bearer")
     host = HostSerializer()

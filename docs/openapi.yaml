@@ -1,0 +1,1050 @@
+openapi: 3.0.3
+info:
+  title: Quiz Night API
+  version: 0.2.0
+  description: REST API of Quiz Night. The live game runs over WebSocket (/ws/games/{code}),
+    see docs/FEATURE_INVENTORY.md.
+paths:
+  /auth/login:
+    post:
+      operationId: auth_login_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /auth/me:
+    get:
+      operationId: auth_me_retrieve
+      tags:
+      - auth
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Host'
+          description: ''
+  /auth/register:
+    post:
+      operationId: auth_register_create
+      tags:
+      - auth
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+          description: ''
+  /games:
+    get:
+      operationId: games_list
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+        description: Page size (optional; no limit = plain list)
+      - in: query
+        name: offset
+        schema:
+          type: integer
+        description: Items to skip (with limit)
+      tags:
+      - games
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Game'
+          description: ''
+    post:
+      operationId: games_create
+      tags:
+      - games
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GameCreateRequest'
+        required: true
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameCreated'
+          description: ''
+  /games/{game_id}:
+    get:
+      operationId: games_retrieve
+      parameters:
+      - in: path
+        name: game_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - games
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+          description: ''
+  /games/{game_id}/screen-token:
+    post:
+      operationId: games_screen_token_create
+      parameters:
+      - in: path
+        name: game_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - games
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScreenToken'
+          description: ''
+  /games/{game_id}/teams:
+    get:
+      operationId: games_teams_list
+      parameters:
+      - in: path
+        name: game_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - games
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Team'
+          description: ''
+  /health:
+    get:
+      operationId: health_retrieve
+      description: 'GET /health: is the process up? No database query (load balancers
+        call it often).'
+      tags:
+      - health
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+          description: ''
+  /join/{code}:
+    get:
+      operationId: join_retrieve
+      parameters:
+      - in: path
+        name: code
+        schema:
+          type: string
+        required: true
+      tags:
+      - join
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GamePublicInfo'
+          description: ''
+    post:
+      operationId: join_create
+      parameters:
+      - in: path
+        name: code
+        schema:
+          type: string
+        required: true
+      tags:
+      - join
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamJoinRequest'
+        required: true
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamJoinResponse'
+          description: ''
+  /questions/{question_id}:
+    patch:
+      operationId: questions_partial_update
+      parameters:
+      - in: path
+        name: question_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - questions
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedQuestionUpdateRequest'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Question'
+          description: ''
+    delete:
+      operationId: questions_destroy
+      parameters:
+      - in: path
+        name: question_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - questions
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /quizzes:
+    get:
+      operationId: quizzes_list
+      parameters:
+      - in: query
+        name: limit
+        schema:
+          type: integer
+        description: Page size (optional; no limit = plain list)
+      - in: query
+        name: offset
+        schema:
+          type: integer
+        description: Items to skip (with limit)
+      tags:
+      - quizzes
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/QuizSummary'
+          description: ''
+    post:
+      operationId: quizzes_create
+      tags:
+      - quizzes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuizCreateRequest'
+        required: true
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizDetail'
+          description: ''
+  /quizzes/{quiz_id}:
+    get:
+      operationId: quizzes_retrieve
+      parameters:
+      - in: path
+        name: quiz_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - quizzes
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizDetail'
+          description: ''
+    patch:
+      operationId: quizzes_partial_update
+      parameters:
+      - in: path
+        name: quiz_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - quizzes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedQuizUpdateRequest'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizDetail'
+          description: ''
+    delete:
+      operationId: quizzes_destroy
+      parameters:
+      - in: path
+        name: quiz_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - quizzes
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /quizzes/{quiz_id}/rounds:
+    post:
+      operationId: quizzes_rounds_create
+      parameters:
+      - in: path
+        name: quiz_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - quizzes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoundCreateRequest'
+        required: true
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Round'
+          description: ''
+  /quizzes/{quiz_id}/rounds/order:
+    put:
+      operationId: quizzes_rounds_order_update
+      parameters:
+      - in: path
+        name: quiz_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - quizzes
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderRequest'
+        required: true
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizDetail'
+          description: ''
+  /rounds/{round_id}:
+    patch:
+      operationId: rounds_partial_update
+      parameters:
+      - in: path
+        name: round_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - rounds
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedRoundUpdateRequest'
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Round'
+          description: ''
+    delete:
+      operationId: rounds_destroy
+      parameters:
+      - in: path
+        name: round_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - rounds
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: No response body
+  /rounds/{round_id}/questions:
+    post:
+      operationId: rounds_questions_create
+      parameters:
+      - in: path
+        name: round_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - rounds
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuestionCreateRequest'
+        required: true
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Question'
+          description: ''
+  /rounds/{round_id}/questions/order:
+    put:
+      operationId: rounds_questions_order_update
+      parameters:
+      - in: path
+        name: round_id
+        schema:
+          type: string
+        required: true
+      tags:
+      - rounds
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReorderRequest'
+        required: true
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Round'
+          description: ''
+components:
+  schemas:
+    Game:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        quiz_id:
+          type: integer
+        code:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+          default: lobby
+        venue_name:
+          type: string
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+      required:
+      - code
+      - created_at
+      - finished_at
+      - id
+      - quiz_id
+      - started_at
+      - status
+      - venue_name
+    GameCreateRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        quiz_id:
+          type: integer
+        venue_name:
+          type: string
+          nullable: true
+      required:
+      - quiz_id
+    GameCreated:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        quiz_id:
+          type: integer
+        code:
+          type: string
+          readOnly: true
+        status:
+          allOf:
+          - $ref: '#/components/schemas/StatusEnum'
+          readOnly: true
+          default: lobby
+        venue_name:
+          type: string
+          readOnly: true
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        started_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          readOnly: true
+          nullable: true
+        screen_token:
+          type: string
+      required:
+      - code
+      - created_at
+      - finished_at
+      - id
+      - quiz_id
+      - screen_token
+      - started_at
+      - status
+      - venue_name
+    GamePublicInfo:
+      type: object
+      properties:
+        code:
+          type: string
+        status:
+          $ref: '#/components/schemas/StatusEnum'
+        venue_name:
+          type: string
+          nullable: true
+        quiz_title:
+          type: string
+      required:
+      - code
+      - quiz_title
+      - status
+      - venue_name
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+        version:
+          type: string
+        env:
+          type: string
+      required:
+      - env
+      - status
+      - version
+    Host:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        email:
+          type: string
+          format: email
+          readOnly: true
+        display_name:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - display_name
+      - email
+      - id
+    LoginRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+      required:
+      - email
+      - password
+    PatchedQuestionUpdateRequest:
+      type: object
+      description: 'PATCH: omitted fields stay unchanged; these ones may be omitted
+        but not null.'
+      properties:
+        text:
+          type: string
+        correct_answer:
+          type: string
+        accepted_variants:
+          type: array
+          items:
+            type: string
+          maxItems: 20
+        answer_time_sec:
+          type: integer
+          maximum: 600
+          minimum: 5
+          nullable: true
+        points:
+          type: integer
+          maximum: 10
+          minimum: 1
+        explanation:
+          type: string
+          nullable: true
+    PatchedQuizUpdateRequest:
+      type: object
+      description: 'PATCH: omitted fields stay unchanged; these ones may be omitted
+        but not null.'
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        default_answer_time_sec:
+          type: integer
+          maximum: 600
+          minimum: 5
+        similarity_threshold:
+          type: integer
+          maximum: 100
+          minimum: 50
+    PatchedRoundUpdateRequest:
+      type: object
+      description: 'PATCH: omitted fields stay unchanged; these ones may be omitted
+        but not null.'
+      properties:
+        title:
+          type: string
+    Question:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        round_id:
+          type: integer
+        position:
+          type: integer
+          readOnly: true
+        text:
+          type: string
+          readOnly: true
+        correct_answer:
+          type: string
+          readOnly: true
+        accepted_variants:
+          type: array
+          items:
+            type: string
+            maxLength: 200
+          readOnly: true
+        answer_time_sec:
+          type: integer
+          readOnly: true
+          nullable: true
+        points:
+          type: integer
+          readOnly: true
+        explanation:
+          type: string
+          readOnly: true
+          nullable: true
+      required:
+      - accepted_variants
+      - answer_time_sec
+      - correct_answer
+      - explanation
+      - id
+      - points
+      - position
+      - round_id
+      - text
+    QuestionCreateRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        text:
+          type: string
+        correct_answer:
+          type: string
+        accepted_variants:
+          type: array
+          items:
+            type: string
+          maxItems: 20
+        answer_time_sec:
+          type: integer
+          maximum: 600
+          minimum: 5
+          nullable: true
+        points:
+          type: integer
+          maximum: 10
+          minimum: 1
+          default: 1
+        explanation:
+          type: string
+          nullable: true
+      required:
+      - correct_answer
+      - text
+    QuizCreateRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        default_answer_time_sec:
+          type: integer
+          maximum: 600
+          minimum: 5
+          default: 60
+        similarity_threshold:
+          type: integer
+          maximum: 100
+          minimum: 50
+          default: 85
+      required:
+      - title
+    QuizDetail:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+          nullable: true
+        default_answer_time_sec:
+          type: integer
+          readOnly: true
+        similarity_threshold:
+          type: integer
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        rounds:
+          type: array
+          items:
+            $ref: '#/components/schemas/Round'
+      required:
+      - created_at
+      - default_answer_time_sec
+      - description
+      - id
+      - rounds
+      - similarity_threshold
+      - title
+      - updated_at
+    QuizSummary:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        description:
+          type: string
+          readOnly: true
+          nullable: true
+        round_count:
+          type: integer
+        question_count:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - created_at
+      - description
+      - id
+      - question_count
+      - round_count
+      - title
+      - updated_at
+    RegisterRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        email:
+          type: string
+          format: email
+          minLength: 1
+          maxLength: 254
+        password:
+          type: string
+          writeOnly: true
+        display_name:
+          type: string
+      required:
+      - display_name
+      - email
+      - password
+    ReorderRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        ids:
+          type: array
+          items:
+            type: integer
+          minItems: 1
+      required:
+      - ids
+    Round:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        quiz_id:
+          type: integer
+        position:
+          type: integer
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        questions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Question'
+      required:
+      - id
+      - position
+      - questions
+      - quiz_id
+      - title
+    RoundCreateRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        title:
+          type: string
+      required:
+      - title
+    ScreenToken:
+      type: object
+      properties:
+        screen_token:
+          type: string
+      required:
+      - screen_token
+    StatusEnum:
+      enum:
+      - lobby
+      - in_progress
+      - finished
+      type: string
+      description: |-
+        * `lobby` - Lobby
+        * `in_progress` - In Progress
+        * `finished` - Finished
+    Team:
+      type: object
+      properties:
+        id:
+          type: integer
+          readOnly: true
+        name:
+          type: string
+          readOnly: true
+        joined_at:
+          type: string
+          format: date-time
+          readOnly: true
+      required:
+      - id
+      - joined_at
+      - name
+    TeamJoinRequest:
+      type: object
+      description: 'Unknown fields are an error (pydantic extra="forbid"): a typo
+        is not silently ignored.'
+      properties:
+        name:
+          type: string
+      required:
+      - name
+    TeamJoinResponse:
+      type: object
+      properties:
+        team_id:
+          type: integer
+        game_id:
+          type: integer
+        game_code:
+          type: string
+        name:
+          type: string
+        team_token:
+          type: string
+      required:
+      - game_code
+      - game_id
+      - name
+      - team_id
+      - team_token
+    TokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        token_type:
+          allOf:
+          - $ref: '#/components/schemas/TokenTypeEnum'
+          default: bearer
+        host:
+          $ref: '#/components/schemas/Host'
+      required:
+      - access_token
+      - host
+    TokenTypeEnum:
+      enum:
+      - bearer
+      type: string
+      description: '* `bearer` - bearer'
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
