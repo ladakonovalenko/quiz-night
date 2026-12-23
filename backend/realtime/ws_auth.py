@@ -1,16 +1,16 @@
 """Who is connecting? Exactly one token in the query string decides the role.
 
-?token=<host JWT>          -> host (must own the game)
+?ticket=<one-time ticket>  -> host (from POST /auth/ws-ticket, for this game; S-08)
 ?team_token=<team token>   -> team of this game
 ?screen_token=<token>      -> projector screen of this game
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from django.db.models import Case, IntegerField, Value, When
-from rest_framework_simplejwt.exceptions import TokenError
 
-from accounts.tokens import HostAccessToken
+from accounts.tickets import TicketClaim
 from common.security import hash_token, tokens_match
 from games.engine.commands import Actor
 from games.models import Game, GameStatus, Team
@@ -64,26 +64,24 @@ def find_game_by_code(raw_code: str) -> Game:
     return game
 
 
-def host_id_from_token(token: str) -> int:
-    try:
-        return int(HostAccessToken(token)["sub"])  # type: ignore[arg-type]
-    except (TokenError, KeyError, ValueError) as error:
-        raise WsAuthError(CloseCode.UNAUTHORIZED, "Invalid or expired host token") from error
-
-
-def authenticate(code: str, query: dict[str, str]) -> WsIdentity:
+def authenticate(
+    code: str, query: dict[str, str], redeem: Callable[[str], TicketClaim | None]
+) -> WsIdentity:
     tokens = {
-        name: query[name] for name in ("token", "team_token", "screen_token") if query.get(name)
+        name: query[name] for name in ("ticket", "team_token", "screen_token") if query.get(name)
     }
     if len(tokens) != 1:
         raise WsAuthError(
-            CloseCode.BAD_REQUEST, "Pass exactly one of: token, team_token, screen_token"
+            CloseCode.BAD_REQUEST, "Pass exactly one of: ticket, team_token, screen_token"
         )
     game = find_game_by_code(code)
     ((name, value),) = tokens.items()
-    if name == "token":
-        if host_id_from_token(value) != game.host_id:
-            raise WsAuthError(CloseCode.FORBIDDEN, "You are not the host of this game")
+    if name == "ticket":
+        claim = redeem(value)  # used up now, whatever comes next
+        if claim is None:
+            raise WsAuthError(CloseCode.UNAUTHORIZED, "Invalid, used or expired ticket")
+        if claim.game_id != game.id or claim.host_id != game.host_id:
+            raise WsAuthError(CloseCode.FORBIDDEN, "This ticket is for another game")
         return WsIdentity(game.id, Actor.host(game.host_id))
     if name == "team_token":
         team_id = (

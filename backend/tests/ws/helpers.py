@@ -16,6 +16,7 @@ PASSWORD = "correct-horse-battery"
 
 @dataclass
 class Setup:
+    tc: TestClient  # the app that mints host tickets (any instance: Redis shares them)
     host_token: str
     game_id: int
     code: str
@@ -31,13 +32,32 @@ def ok(response, status: int = 200) -> Any:
 
 
 def register(tc: TestClient, email: str) -> str:
+    """A host's access token. The browser gets it as a cookie (S-08); tests act like a
+    program: they take it and send it as a Bearer header, and drop the cookies."""
     body = {"email": email, "password": PASSWORD, "display_name": "Ведучий"}
-    return ok(tc.post("/auth/register", json=body), 201)["access_token"]
+    ok(tc.post("/auth/register", json=body), 201)
+    token = tc.cookies["qn_access"]
+    tc.cookies.clear()
+    return token
 
 
-def setup_game(tc: TestClient, teams: tuple[str, ...] = ("Котики", "Сови")) -> Setup:
+def ws_ticket(tc: TestClient, host_token: str, code: str) -> str:
+    """A one-time ticket for the host's socket of this game."""
+    response = tc.post(
+        "/auth/ws-ticket",
+        json={"game_code": code},
+        headers={"Authorization": f"Bearer {host_token}"},
+    )
+    return ok(response, 201)["ticket"]
+
+
+def setup_game(
+    tc: TestClient,
+    teams: tuple[str, ...] = ("Котики", "Сови"),
+    host_email: str = "host@example.com",
+) -> Setup:
     """A quiz with two 30-second questions, a game, and the given teams joined."""
-    token = register(tc, "host@example.com")
+    token = register(tc, host_email)
     headers = {"Authorization": f"Bearer {token}"}
     quiz = ok(
         tc.post(
@@ -67,6 +87,7 @@ def setup_game(tc: TestClient, teams: tuple[str, ...] = ("Котики", "Сов
     game = ok(tc.post("/games", json={"quiz_id": quiz["id"]}, headers=headers), 201)
 
     setup = Setup(
+        tc=tc,
         host_token=token,
         game_id=game["id"],
         code=game["code"],
@@ -84,8 +105,10 @@ def join(tc: TestClient, setup: Setup, name: str) -> None:
     setup.team_ids[name] = team["team_id"]
 
 
-def host_url(setup: Setup) -> str:
-    return f"/ws/games/{setup.code}?token={setup.host_token}"
+def host_url(setup: Setup, tc: TestClient | None = None) -> str:
+    """A fresh one-time ticket per call (a ticket opens one socket only)."""
+    ticket = ws_ticket(tc or setup.tc, setup.host_token, setup.code)
+    return f"/ws/games/{setup.code}?ticket={ticket}"
 
 
 def team_url(setup: Setup, name: str) -> str:

@@ -13,13 +13,13 @@ from tests.ws.helpers import (
     host_url,
     join,
     receive_until,
-    register,
     run_sql,
     screen_url,
     send,
     setup_game,
     snapshot,
     team_url,
+    ws_ticket,
 )
 
 
@@ -34,16 +34,38 @@ def close_code_of(tc: TestClient, url: str) -> int:
 
 def test_connection_requires_exactly_one_valid_token(tc: TestClient) -> None:
     s = setup_game(tc)
-    other_host = register(tc, "other@example.com")
     base = f"/ws/games/{s.code}"
+    ticket = ws_ticket(tc, s.host_token, s.code)
 
     assert close_code_of(tc, base) == CloseCode.BAD_REQUEST
-    assert close_code_of(tc, f"{base}?token={s.host_token}&screen_token=x") == CloseCode.BAD_REQUEST
-    assert close_code_of(tc, f"{base}?token=not.a.jwt") == CloseCode.UNAUTHORIZED
+    assert close_code_of(tc, f"{base}?ticket={ticket}&screen_token=x") == CloseCode.BAD_REQUEST
+    assert close_code_of(tc, f"{base}?ticket=forged") == CloseCode.UNAUTHORIZED
     assert close_code_of(tc, f"{base}?team_token=forged") == CloseCode.UNAUTHORIZED
     assert close_code_of(tc, f"{base}?screen_token=forged") == CloseCode.UNAUTHORIZED
-    assert close_code_of(tc, f"{base}?token={other_host}") == CloseCode.FORBIDDEN
-    assert close_code_of(tc, f"/ws/games/ZZZZZZ?token={s.host_token}") == CloseCode.NOT_FOUND
+    fresh = ws_ticket(tc, s.host_token, s.code)
+    assert close_code_of(tc, f"/ws/games/ZZZZZZ?ticket={fresh}") == CloseCode.NOT_FOUND
+
+
+def test_the_host_jwt_in_the_url_is_not_accepted_any_more(tc: TestClient) -> None:
+    """S-08: no long-lived token in a URL (proxies and browsers keep URLs)."""
+    s = setup_game(tc)
+    code = close_code_of(tc, f"/ws/games/{s.code}?token={s.host_token}")
+    assert code == CloseCode.BAD_REQUEST
+
+
+def test_a_ticket_opens_one_socket_only(tc: TestClient) -> None:
+    s = setup_game(tc)
+    ticket = ws_ticket(tc, s.host_token, s.code)
+    with tc.websocket_connect(f"/ws/games/{s.code}?ticket={ticket}") as host:
+        assert snapshot(host)["role"] == "host"
+    assert close_code_of(tc, f"/ws/games/{s.code}?ticket={ticket}") == CloseCode.UNAUTHORIZED
+
+
+def test_a_ticket_of_another_game_is_refused(tc: TestClient) -> None:
+    s = setup_game(tc)
+    other = setup_game(tc, host_email="other@example.com")
+    ticket = ws_ticket(tc, other.host_token, other.code)
+    assert close_code_of(tc, f"/ws/games/{s.code}?ticket={ticket}") == CloseCode.FORBIDDEN
 
 
 def test_team_token_of_another_game_is_rejected(tc: TestClient) -> None:
@@ -62,7 +84,7 @@ def test_team_token_of_another_game_is_rejected(tc: TestClient) -> None:
 
 def test_team_reconnects_and_gets_its_answer_back(tc: TestClient) -> None:
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")
@@ -82,7 +104,7 @@ def test_team_reconnects_and_gets_its_answer_back(tc: TestClient) -> None:
 
 def test_host_page_refresh_restores_everything(tc: TestClient) -> None:
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")
@@ -91,7 +113,7 @@ def test_host_page_refresh_restores_everything(tc: TestClient) -> None:
         send(team, "submit_answer", {"question_id": s.question_ids[0], "text": "Шевченко"})
         receive_until(team, "answer_accepted")
 
-    with tc.websocket_connect(host_url(s)) as host:  # the host pressed F5
+    with tc.websocket_connect(host_url(s, tc)) as host:  # the host pressed F5
         snap = snapshot(host)
 
     assert snap["host"]["answers"][0]["text"] == "Шевченко"
@@ -100,7 +122,10 @@ def test_host_page_refresh_restores_everything(tc: TestClient) -> None:
 
 def test_two_host_tabs_both_receive_updates(tc: TestClient) -> None:
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as tab1, tc.websocket_connect(host_url(s)) as tab2:
+    with (
+        tc.websocket_connect(host_url(s, tc)) as tab1,
+        tc.websocket_connect(host_url(s, tc)) as tab2,
+    ):
         snapshot(tab1)
         snapshot(tab2)
         send(tab1, "host:start_game")
@@ -138,7 +163,7 @@ def test_screen_is_read_only(tc: TestClient) -> None:
 def test_answer_after_deadline_is_rejected(tc: TestClient, clock: FakeClock) -> None:
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as team,
     ):
         snapshot(host)
@@ -151,7 +176,7 @@ def test_answer_after_deadline_is_rejected(tc: TestClient, clock: FakeClock) -> 
         rejected = receive_until(team, "answer_rejected")
 
     assert rejected["reason"] == "time_is_up"
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         assert snapshot(host)["host"]["answers"] == []
 
 
@@ -160,7 +185,7 @@ def test_timer_closes_the_question_for_everyone(
 ) -> None:
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(screen_url(s)) as screen,
     ):
         snapshot(host)
@@ -182,7 +207,7 @@ def test_early_wakeup_does_not_close_the_question(
     tc: TestClient, clock: FakeClock, sleeper: ManualSleeper
 ) -> None:
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")
@@ -192,7 +217,7 @@ def test_early_wakeup_does_not_close_the_question(
         send(host, "ping")
         receive_until(host, "pong")
 
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         assert snapshot(host)["game"]["phase"] == "question_active"
 
 
@@ -202,7 +227,7 @@ def test_early_wakeup_does_not_close_the_question(
 def test_host_and_screen_see_teams_join_live(tc: TestClient) -> None:
     s = setup_game(tc, teams=())
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(screen_url(s)) as screen,
     ):
         snapshot(host)
@@ -218,7 +243,7 @@ def test_host_and_screen_see_teams_join_live(tc: TestClient) -> None:
 
 def test_team_joins_in_the_middle_of_a_question(tc: TestClient) -> None:
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")
@@ -237,7 +262,7 @@ def test_team_joins_in_the_middle_of_a_question(tc: TestClient) -> None:
 def test_resubmitted_answer_updates_the_same_row(tc: TestClient, clock: FakeClock) -> None:
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as team,
     ):
         snapshot(host)
@@ -250,7 +275,7 @@ def test_resubmitted_answer_updates_the_same_row(tc: TestClient, clock: FakeCloc
         send(team, "submit_answer", {"question_id": s.question_ids[0], "text": "Франко"})
         assert receive_until(team, "answer_accepted")["updated"] is True
 
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         answers = snapshot(host)["host"]["answers"]
     assert [a["text"] for a in answers] == ["Франко"]
 
@@ -286,7 +311,7 @@ def test_bad_messages_get_an_error_and_the_socket_stays_open(
     tc: TestClient, raw: str, code: str
 ) -> None:
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         host.send_text(raw)
         assert receive_until(host, "error")["code"] == code
@@ -306,7 +331,7 @@ def test_oversized_message_is_refused(tc: TestClient) -> None:
 def test_long_answer_gets_a_friendly_rejection(tc: TestClient) -> None:
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as team,
     ):
         snapshot(host)
@@ -400,7 +425,7 @@ def test_without_a_trusted_proxy_the_header_is_ignored(make_ws_app) -> None:
 
 def test_finished_game_can_still_show_the_podium(tc: TestClient, make_ws_app) -> None:
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:finish")
         receive_until(host, "game_finished")
@@ -420,14 +445,14 @@ def test_game_started_before_the_cursor_existed_closes_with_a_clear_code(
     if backend["state_store"] != "memory":
         pytest.skip("A restart empties only the memory store")
     s = setup_game(tc)
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         snapshot(host)
         send(host, "host:start_game")
         receive_until(host, "question_started")
     run_sql(settings, f"UPDATE games SET quiz_snapshot = NULL WHERE id = {s.game_id}")
 
     with TestClient(make_ws_app()) as fresh:
-        assert close_code_of(fresh, host_url(s)) == CloseCode.GAME_STATE_LOST
+        assert close_code_of(fresh, host_url(s, fresh)) == CloseCode.GAME_STATE_LOST
 
 
 # ---------- audiences: private messages stay private ----------
@@ -447,7 +472,7 @@ def drain(ws) -> list[dict]:
 def test_private_messages_reach_only_their_audience(tc: TestClient) -> None:
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(screen_url(s)) as screen,
         tc.websocket_connect(team_url(s, "Котики")) as team_a,
         tc.websocket_connect(team_url(s, "Сови")) as team_b,

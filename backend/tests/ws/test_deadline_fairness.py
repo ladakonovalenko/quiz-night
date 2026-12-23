@@ -64,7 +64,7 @@ def test_an_answer_that_arrived_in_time_counts_even_if_processed_late(
 ) -> None:
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as team,
     ):
         snapshot(host)
@@ -79,7 +79,7 @@ def test_an_answer_that_arrived_in_time_counts_even_if_processed_late(
         result = verdict(team)
 
     assert result == {"type": "answer_accepted", "payload": result["payload"]}, result
-    with tc.websocket_connect(host_url(s)) as host:
+    with tc.websocket_connect(host_url(s, tc)) as host:
         answers = snapshot(host)["host"]["answers"]
     assert [a["text"] for a in answers] == ["Франко"]
 
@@ -89,7 +89,7 @@ def test_an_answer_that_arrived_after_the_deadline_is_still_rejected(
 ) -> None:
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as team,
     ):
         snapshot(host)
@@ -107,7 +107,7 @@ def test_an_in_time_answer_counts_even_if_the_timer_closed_the_question_first(
 ) -> None:
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as team,
     ):
         snapshot(host)
@@ -135,7 +135,7 @@ def test_after_an_early_close_by_the_host_a_queued_later_answer_is_rejected(
     though the timer's deadline (30 s) is far away."""
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as team,
     ):
         snapshot(host)
@@ -157,7 +157,7 @@ def test_an_answer_that_waited_past_the_review_is_rejected(
     """Once the host opened the review, the answers are fixed: nothing joins them later."""
     s = setup_game(tc)
     with (
-        tc.websocket_connect(host_url(s)) as host,
+        tc.websocket_connect(host_url(s, tc)) as host,
         tc.websocket_connect(team_url(s, "Котики")) as team,
     ):
         snapshot(host)

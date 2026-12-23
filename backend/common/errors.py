@@ -52,13 +52,27 @@ def _flatten(detail: Any, path: tuple[str, ...] = ()) -> list[dict[str, str]]:
         return out
     if isinstance(detail, list):
         if all(not isinstance(item, (dict, list)) for item in detail):
-            return [{"field": ".".join(path), "message": str(item)} for item in detail]
+            return [_field_error(path, item) for item in detail]
         out = []
         for index, item in enumerate(detail):
             if item:  # empty entries = valid list items
                 out.extend(_flatten(item, path + (str(index),)))
         return out
-    return [{"field": ".".join(path), "message": str(detail)}]
+    return [_field_error(path, detail)]
+
+
+# DRF's generic codes say nothing the field name does not; only specific ones are sent.
+_GENERIC_CODES = {"invalid", "required", "null", "blank"}
+
+
+def _field_error(path: tuple[str, ...], item: Any) -> dict[str, str]:
+    """{"field", "message"} and, when it is specific, "code" (e.g. password_too_common):
+    the API's messages are English, the app translates by code."""
+    error = {"field": ".".join(path), "message": str(item)}
+    code = getattr(item, "code", None)
+    if isinstance(code, str) and code not in _GENERIC_CODES:
+        error["code"] = code
+    return error
 
 
 def _body(code: str, message: str, **extra: Any) -> dict[str, Any]:

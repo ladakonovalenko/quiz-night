@@ -3,6 +3,8 @@
 from datetime import timedelta
 from pathlib import Path
 
+from corsheaders.defaults import default_headers as default_cors_headers
+
 from common import __version__
 from common.app_settings import database_config, get_app_settings
 from common.observability import init_sentry, logging_config
@@ -24,6 +26,7 @@ INSTALLED_APPS = [
     "django.contrib.postgres",
     "corsheaders",
     "rest_framework",
+    "rest_framework_simplejwt.token_blacklist",  # S-07: revoked refresh tokens
     "drf_spectacular",
     "channels",
     "common",
@@ -34,7 +37,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
-    "common.observability.RequestIdMiddleware",  # first: every later log line has the id
+    "common.api_prefix.ApiPrefixMiddleware",  # /api/auth/login -> /auth/login (S-08)
+    "common.observability.RequestIdMiddleware",  # every later log line has the id
     "common.metrics.HttpMetricsMiddleware",
     "common.language.ApiInEnglishMiddleware",  # the admin stays Ukrainian
     "corsheaders.middleware.CorsMiddleware",
@@ -70,6 +74,22 @@ DATABASES = {"default": database_config(APP.database_url, APP.db_pool_size, APP.
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 AUTH_USER_MODEL = "accounts.Host"
 
+# S-10: Django's own checks, run by RegisterSerializer (and `manage.py changepassword`).
+# Each error carries a code the app translates: password_too_short / _too_common /
+# _entirely_numeric / _too_similar.
+AUTH_PASSWORD_VALIDATORS = [
+    {
+        "NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator",
+        "OPTIONS": {"user_attributes": ("email", "display_name")},
+    },
+    {
+        "NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
+        "OPTIONS": {"min_length": 8},
+    },
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
 LANGUAGE_CODE = "uk"
 TIME_ZONE = "UTC"
 USE_I18N = True
@@ -80,6 +100,11 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 
 # The frontend calls the API from another origin (Vercel / Vite dev server).
 CORS_ALLOWED_ORIGINS = APP.frontend_origins
+# Normally the app calls the API on its own site (/api) and CORS is not involved. When it
+# points at an API on another host (a phone on the LAN), the cookies must travel too, and
+# only to the origins above; the CSRF header is allowed through as well.
+CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = (*default_cors_headers, "x-csrf-token")
 # Old URLs had no trailing slash; keep them exactly (no redirects).
 APPEND_SLASH = False
 
@@ -106,7 +131,12 @@ SPECTACULAR_SETTINGS = {
 
 # Host JWTs: the same claims as the FastAPI version ({"sub", "type": "host", "iat", "exp"}).
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=APP.jwt_expires_minutes),
+    # S-07: access tokens are short (a stolen one is useful for minutes); refresh tokens
+    # are rotated on every use and the old one is blacklisted, so a copy dies on use.
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=APP.jwt_access_minutes),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=APP.jwt_refresh_days),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
     "SIGNING_KEY": APP.jwt_secret,
     "ALGORITHM": APP.jwt_algorithm,
     "USER_ID_FIELD": "id",
@@ -115,9 +145,8 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
     "UPDATE_LAST_LOGIN": False,
     "CHECK_REVOKE_TOKEN": False,
-    # No "jti": tokens stay exactly as the FastAPI version issued them, so a host logged
-    # in on the old server stays logged in (we use no token blacklist).
-    "JTI_CLAIM": None,
+    # A token id: the blacklist finds refresh tokens by it.
+    "JTI_CLAIM": "jti",
 }
 
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}

@@ -15,7 +15,11 @@ async def register_host(
         json={"email": email, "password": password, "display_name": "Ведучий"},
     )
     assert response.status_code == 201, response.text
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+    # The browser gets the token as a cookie (S-08). Tests act like a program: take it
+    # as a Bearer header and drop the cookies, so the next request is anonymous again.
+    token = client.cookies["qn_access"]
+    client.cookies.clear()
+    return {"Authorization": f"Bearer {token}"}
 
 
 async def create_quiz(
