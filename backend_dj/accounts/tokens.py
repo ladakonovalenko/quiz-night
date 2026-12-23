@@ -15,6 +15,9 @@ TOKEN_TYPE_HOST = "host"
 class HostAccessToken(AccessToken):
     token_type = TOKEN_TYPE_HOST
 
+    def set_jti(self) -> None:
+        """No token id (JTI_CLAIM is None): the old tokens had none either."""
+
 
 def access_token_for(host: Any) -> str:
     return str(HostAccessToken.for_user(host))
