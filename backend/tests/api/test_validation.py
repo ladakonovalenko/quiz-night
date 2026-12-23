@@ -1,5 +1,9 @@
 """Request validation details that the frontend relies on (same rules as pydantic had)."""
 
+import re
+
+import pytest
+from django.test import Client
 from httpx import AsyncClient
 
 from tests.factories import add_round, create_quiz
@@ -96,3 +100,35 @@ async def test_swagger_ui_and_schema_list_the_old_routes(client: AsyncClient) ->
     for path in ("/auth/login", "/quizzes/{quiz_id}", "/join/{code}", "/games/{game_id}/teams"):
         assert path in schema["paths"], path
     assert (await client.get("/api/docs")).status_code == 200
+
+
+# ---------- one language for the API (audit P-01) ----------
+
+
+async def test_api_messages_are_english_like_the_fastapi_version(
+    client: AsyncClient, host_headers: dict
+) -> None:
+    """LANGUAGE_CODE is "uk" for the admin. Django and DRF translate their own messages,
+    so part of the API answered in Ukrainian and part in English."""
+    responses = [
+        await client.post(
+            "/quizzes", headers=host_headers, json={"title": "t", "default_answer_time_sec": 4}
+        ),
+        await client.post(
+            "/auth/register",
+            json={"email": "nope", "password": "password-123", "display_name": "X"},
+        ),
+        await client.post("/auth/register", json={"email": "a@example.com"}),
+        await client.put("/quizzes", headers=host_headers, json={}),
+        await client.post("/games", headers=host_headers, json={"quiz_id": "x"}),
+    ]
+    messages = [r.json()["error"]["message"] for r in responses]
+    assert [r.status_code for r in responses] == [422, 422, 422, 405, 422]
+    for message in messages:
+        assert not re.search("[А-Яа-яІіЇїЄєҐґ]", message), message
+    assert "greater than or equal to 5" in messages[0]
+
+
+@pytest.mark.django_db
+def test_the_admin_stays_ukrainian() -> None:
+    assert "Увійти" in Client().get("/admin/login/").content.decode()
