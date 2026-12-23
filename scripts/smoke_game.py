@@ -11,7 +11,8 @@ accepts the answer, reveals it and finishes; the team ends with 1 point.
 
 The API is called under /api and the WebSocket at /ws/, the same addresses the app uses.
 --behind-proxy adds the headers Render's proxy adds (X-Forwarded-Proto: https), for a
-production container reached over plain HTTP (the Docker smoke in CI).
+production container reached over plain HTTP (the Docker smoke in CI). For the development
+compose (API only, the app comes from Vite): --no-app --origin http://localhost:5173.
 
 On production the quiz "Smoke test <time>" stays in your account; delete it in the app.
 Exit code 0 and "SMOKE OK" only when every step passed.
@@ -102,28 +103,36 @@ def sign_in(api: httpx.Client, register: bool) -> str:
     return str(token)
 
 
-def run(base: str, register: bool, behind_proxy: bool) -> None:
+def run(
+    base: str, register: bool, behind_proxy: bool, origin: str | None = None, app: bool = True
+) -> None:
     base = base.rstrip("/")
     parts = urlsplit(base)
     ws_base = ("wss" if parts.scheme == "https" else "ws") + f"://{parts.netloc}"
     proxy = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "203.0.113.7"}
     headers = proxy if behind_proxy else {}
     # The app's own origin: the server accepts sockets only from FRONTEND_ORIGIN.
-    origin = f"https://{parts.netloc}" if behind_proxy else base
+    origin = origin or (f"https://{parts.netloc}" if behind_proxy else base)
 
     with httpx.Client(base_url=base, headers=headers, timeout=30) as site:
         for path in ("/health", "/ready"):
             response = site.get(path)
             check(response.status_code == 200, f"{path} answered {response.status_code}")
         step("/health and /ready answer 200")
-        page = site.get("/")
-        check(page.status_code == 200, f"/ answered {page.status_code}")
-        check('id="root"' in page.text, "/ is not the built app")
-        worker = site.get("/sw.js")
-        check(worker.status_code == 200, f"/sw.js answered {worker.status_code}")
-        placeholders = ("self.__SHELL__", "'__VERSION__'")
-        check(not any(p in worker.text for p in placeholders), "/sw.js was not filled by the build")
-        step("the built app and its service worker are served")
+        if app:
+            page = site.get("/")
+            check(page.status_code == 200, f"/ answered {page.status_code}")
+            check('id="root"' in page.text, "/ is not the built app")
+            worker = site.get("/sw.js")
+            check(worker.status_code == 200, f"/sw.js answered {worker.status_code}")
+            placeholders = ("self.__SHELL__", "'__VERSION__'")
+            check(
+                not any(p in worker.text for p in placeholders),
+                "/sw.js was not filled by the build",
+            )
+            step("the built app and its service worker are served")
+        else:
+            print("  --  the built app is not checked (--no-app)")
 
     with httpx.Client(base_url=f"{base}/api", headers=headers, timeout=30) as api:
         token = sign_in(api, register)
@@ -193,10 +202,12 @@ def main() -> int:
     parser.add_argument("--base", required=True, help="the site, e.g. http://localhost:8000")
     parser.add_argument("--register", action="store_true", help="use a throw-away host")
     parser.add_argument("--behind-proxy", action="store_true", help="add Render's proxy headers")
+    parser.add_argument("--origin", help="the app's origin, if not the site itself")
+    parser.add_argument("--no-app", action="store_true", help="an API-only server (dev compose)")
     args = parser.parse_args()
     print(f"Smoke game on {args.base}")
     try:
-        run(args.base, args.register, args.behind_proxy)
+        run(args.base, args.register, args.behind_proxy, args.origin, app=not args.no_app)
     except (SmokeFailed, httpx.HTTPError, OSError, KeyError, ValueError) as error:
         print(f"SMOKE FAILED: {type(error).__name__}: {error}")
         return 1
