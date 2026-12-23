@@ -14,6 +14,7 @@
 - **`game_code`** — для `/join/{code}` і для всіх рядків WebSocket-зʼєднання гри (consumer ставить його на початку `connect`).
 - Токени в шляхах і повідомленнях маскуються (`token=***`), зокрема в рядках uvicorn.
 - Власний рядок доступу `quiz.access` замінює рядок uvicorn: той пишеться поза запитом і не знає `request_id`.
+- nginx пише свій access log без query string (формат `quiz_safe`), бо там їдуть токени WebSocket, включно з JWT ведучого (аудит S-03).
 
 Як шукати в продакшні:
 
@@ -43,7 +44,10 @@ docker compose -f docker-compose.prod.yml logs web | grep '"level": "ERROR"'
 
 Кожен інстанс має свої числа, а Prometheus складає їх: `sum(quiz_ws_connections)`.
 
-У продакшні nginx віддає на `/metrics` 404 назовні. Prometheus має ходити до `web:8000/metrics` усередині мережі Docker. Якщо збирач стоїть деінде — задай `METRICS_TOKEN` і передавай `Authorization: Bearer <token>`.
+Хто може читати `/metrics`:
+- **без `METRICS_TOKEN`** — лише запит, що прийшов **напряму** з localhost чи приватної мережі (10.x, 172.16–31.x, 192.168.x, IPv6 ULA). Prometheus у тій самій мережі Docker ходить на `web:8000/metrics`. Через проксі (є `X-Forwarded-For`) чи з публічної адреси — 404. Так `/metrics` закритий і там, де немає нашого nginx, наприклад на Render (аудит S-05);
+- **з `METRICS_TOKEN`** — будь-хто з заголовком `Authorization: Bearer <token>`;
+- у VPS-варіанті nginx додатково віддає на `/metrics` 404 назовні.
 
 Корисні запити:
 

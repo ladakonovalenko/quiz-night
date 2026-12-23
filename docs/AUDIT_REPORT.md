@@ -1,6 +1,6 @@
 # Аудит після переходу FastAPI → Django
 
-**Дата:** 23.12.2026 · **База:** `main` = `15e0ea1` · **Порівняння:** тег `fastapi-final`
+**Дата:** 23.12.2026 · **База аудиту:** `main` = `15e0ea1` · **Порівняння:** тег `fastapi-final`
 
 Аудит робився перевірками, а не читанням документації:
 - обидві версії запущено поруч (стара — у git worktree з тегу) і прогнано однаковий сценарій (`scripts/contract_check.py`);
@@ -10,7 +10,7 @@
 - відмовостійкість — зупинкою Redis і Postgres посеред питання;
 - доступність — axe у браузері.
 
-Статус «відкрито» в цій чернетці означає «знайдено, ще не виправлено». Після виправлень статуси оновлено нижче.
+Кожне виправлення має тест, який спершу падав (`docs/prs/a0*.md`). Статус «✅ гілка» — виправлено й злито в `main` у цій гілці; «план» — свідомо відкладено (розділ 9 `docs/AUDIT_GUIDE.md`); «⚠️ прийнято» — відмінність від FastAPI, яку лишаємо.
 
 ## Знахідки
 
@@ -18,25 +18,25 @@
 
 | ID | Категорія | Опис | Де | Крит. | Як відтворити | Статус |
 |---|---|---|---|---|---|---|
-| S-01 | Безпека | Вхід в адмінку без обмеження спроб; адмінка відкрита всім ведучим, тож це обхід ліміту REST 10/хв для підбору пароля | `config/urls.py`, `accounts/models.py` (`is_staff=True`) | 🟠 | 15 POST на `/admin/login/` поспіль — усі 200, жодного 429 | відкрито |
-| S-02 | Безпека | CSV/formula injection у звіті: назва команди `=HYPERLINK(...)` записується як формула | `games/reports.py` | 🟠 | приєднатися з такою назвою, завершити гру, завантажити CSV | відкрито |
-| S-03 | Безпека | nginx пише в access log повні токени з URL WebSocket, включно з JWT ведучого | `deploy/nginx/*.conf*` | 🟠 | `/tmp/nginx-access.log` етапу 5: `GET /ws/games/…?token=eyJh…` | відкрито |
-| R-01 | Відмовостійкість | Приєднання, поки Redis недоступний: команда записана в базу, клієнт отримує 500 без токена, назва «зайнята»; після відновлення команди немає в живому стані (`unknown_team`) | `games/views.py` JoinView, `realtime/hub.py` | 🟠 | `redis-cli shutdown`, `POST /join`, повтор із тією ж назвою → 409 | відкрито |
-| C-01 | Конкурентність | Сокет лишається в групі Channels, якщо `hub.connect` падає після `group_add` (клієнт пішов під час snapshot) — витік підписок і повідомлень | `realtime/consumers.py` | 🟡 | тест із `hub.connect`, що кидає помилку: група має 1 канал після закриття | відкрито |
-| S-04 | Безпека | `check --deploy`: немає HSTS і редиректу на HTTPS на рівні Django; на Render (без нашого nginx) їх немає взагалі | `config/settings/prod.py` | 🟡 | `manage.py check --deploy` → W004, W008 | відкрито |
-| S-05 | Безпека | `/metrics` відкритий без токена; nginx ховає його лише у VPS-варіанті, на Render він публічний | `common/views.py` | 🟡 | `GET /metrics` без заголовків → 200 | відкрито |
-| S-06 | Безпека / Ops | Прод стартує мовчки з `ALLOWED_HOSTS='*'`, базою `localhost` і CORS `localhost`, якщо змінні забули | `common/app_settings.py` | 🟡 | `APP_ENV=prod` лише з двома секретами → старт без помилок | відкрито |
-| P-01 | Паритет | API змішує мови: частина помилок українською (`LANGUAGE_CODE="uk"`: email, обов'язкові поля, межі чисел, 405), решта англійською; у FastAPI все було англійською | `config/settings/base.py` | 🟡 | контрактний прогін: 15 кроків з українськими повідомленнями | відкрито |
-| U-01 | Фронтенд / a11y | QR-код (SVG) без текстової назви: axe `svg-img-alt` (serious) у лобі ведучого й на екрані | `components/game.tsx` | 🟡 | `frontend/e2e/a11y.spec.ts` | відкрито |
-| U-02 | Фронтенд | Немає маніфесту PWA, іконок і `theme-color` | `frontend/index.html`, `public/` | 🟡 | `ls public` — лише `favicon.svg` | відкрито |
-| U-04 | Тести | Покриття фронтенду 60 % рядків без порогу в CI; зони ведучого й екрана 28 % і 39 % | `vite.config.ts` | 🟡 | `npx vitest run --coverage` | відкрито |
-| P-04 | Паритет | `Authorization: Basic …` або `Bearer` без токена → `invalid_token` замість `not_authenticated` | `accounts/authentication.py` | 🟢 | контрактний прогін, кроки `me:basic`, `me:bearer-only` | відкрито |
-| P-08 | Паритет | Документація API переїхала (`/docs` → `/api/docs`, `/openapi.json` → `/api/schema`), `/redoc` зник; в інвентарі цього не було | `config/urls.py` | 🟢 | порівняння маршрутів старої й нової версії | відкрито |
-| P-09 | Якість | `scripts/` більше не перевіряються mypy у CI (стара CI: `mypy app ../scripts`) | `.github/workflows/backend.yml` | 🟢 | порівняння workflow | відкрито |
-| P-10 | Залишки FastAPI | Невикористана залежність `email-validator`; шар сумісності `QuizApp.state` лише для тестів; псевдонім `QuizApp as FastAPI` у тесті | `requirements.txt`, `realtime/app.py`, `tests/realtime/test_redis_parts.py` | 🟢 | пошук імпортів | відкрито |
-| Q-01 | Якість | Відкат міграцій перевірено лише вручну (`migrate <app> zero` → OK) | `tests/test_migrations.py` | 🟢 | — | відкрито |
-| Q-02 | Якість | pre-commit перевіряє лише ruff бекенду | `.pre-commit-config.yaml` | 🟢 | — | відкрито |
-| O-02 | Ops | У dev-compose сервіс `api` без healthcheck | `docker-compose.yml` | 🟢 | — | відкрито |
+| S-01 | Безпека | Вхід в адмінку без обмеження спроб; адмінка відкрита всім ведучим, тож це обхід ліміту REST 10/хв для підбору пароля | `config/urls.py`, `accounts/models.py` (`is_staff=True`) | 🟠 | 15 POST на `/admin/login/` поспіль — усі 200, жодного 429 | ✅ `audit/01-security` |
+| S-02 | Безпека | CSV/formula injection у звіті: назва команди `=HYPERLINK(...)` записується як формула | `games/reports.py` | 🟠 | приєднатися з такою назвою, завершити гру, завантажити CSV | ✅ `audit/01-security` |
+| S-03 | Безпека | nginx пише в access log повні токени з URL WebSocket, включно з JWT ведучого | `deploy/nginx/*.conf*` | 🟠 | `/tmp/nginx-access.log` етапу 5: `GET /ws/games/…?token=eyJh…` | ✅ `audit/01-security` |
+| R-01 | Відмовостійкість | Приєднання, поки Redis недоступний: команда записана в базу, клієнт отримує 500 без токена, назва «зайнята»; після відновлення команди немає в живому стані (`unknown_team`) | `games/views.py` JoinView, `realtime/hub.py` | 🟠 | `redis-cli shutdown`, `POST /join`, повтор із тією ж назвою → 409 | ✅ `audit/02-resilience` |
+| C-01 | Конкурентність | Сокет лишається в групі Channels, якщо `hub.connect` падає після `group_add` (клієнт пішов під час snapshot) — витік підписок і повідомлень | `realtime/consumers.py` | 🟡 | тест із `hub.connect`, що кидає помилку: група має 1 канал після закриття | ✅ `audit/02-resilience` |
+| S-04 | Безпека | `check --deploy`: немає HSTS і редиректу на HTTPS на рівні Django; на Render (без нашого nginx) їх немає взагалі | `config/settings/prod.py` | 🟡 | `manage.py check --deploy` → W004, W008 | ✅ `audit/01-security` |
+| S-05 | Безпека | `/metrics` відкритий без токена; nginx ховає його лише у VPS-варіанті, на Render він публічний | `common/views.py` | 🟡 | `GET /metrics` без заголовків → 200 | ✅ `audit/01-security` |
+| S-06 | Безпека / Ops | Прод стартує мовчки з `ALLOWED_HOSTS='*'`, базою `localhost` і CORS `localhost`, якщо змінні забули | `common/app_settings.py` | 🟡 | `APP_ENV=prod` лише з двома секретами → старт без помилок | ✅ `audit/01-security` |
+| P-01 | Паритет | API змішує мови: частина помилок українською (`LANGUAGE_CODE="uk"`: email, обов'язкові поля, межі чисел, 405), решта англійською; у FastAPI все було англійською | `config/settings/base.py` | 🟡 | контрактний прогін: 15 кроків з українськими повідомленнями | ✅ `audit/03-parity` |
+| U-01 | Фронтенд / a11y | QR-код (SVG) без текстової назви: axe `svg-img-alt` (serious) у лобі ведучого й на екрані | `components/game.tsx` | 🟡 | `frontend/e2e/a11y.spec.ts` | ✅ `audit/04-frontend` |
+| U-02 | Фронтенд | Немає маніфесту PWA, іконок і `theme-color` | `frontend/index.html`, `public/` | 🟡 | `ls public` — лише `favicon.svg` | ✅ `audit/04-frontend` (маніфест та іконки; service worker — план) |
+| U-04 | Тести | Покриття фронтенду 60 % рядків без порогу в CI; зони ведучого й екрана 28 % і 39 % | `vite.config.ts` | 🟡 | `npx vitest run --coverage` | ✅ `audit/04-frontend` (поріг у CI; зони ведучого й екрана — план) |
+| P-04 | Паритет | `Authorization: Basic …` або `Bearer` без токена → `invalid_token` замість `not_authenticated` | `accounts/authentication.py` | 🟢 | контрактний прогін, кроки `me:basic`, `me:bearer-only` | ✅ `audit/03-parity` |
+| P-08 | Паритет | Документація API переїхала (`/docs` → `/api/docs`, `/openapi.json` → `/api/schema`), `/redoc` зник; в інвентарі цього не було | `config/urls.py` | 🟢 | порівняння маршрутів старої й нової версії | ✅ `audit/03-parity` (301 зі старих адрес) |
+| P-09 | Якість | `scripts/` більше не перевіряються mypy у CI (стара CI: `mypy app ../scripts`) | `.github/workflows/backend.yml` | 🟢 | порівняння workflow | ✅ `audit/03-parity` |
+| P-10 | Залишки FastAPI | Невикористана залежність `email-validator`; шар сумісності `QuizApp.state` лише для тестів; псевдонім `QuizApp as FastAPI` у тесті | `requirements.txt`, `realtime/app.py`, `tests/realtime/test_redis_parts.py` | 🟢 | пошук імпортів | ✅ `audit/03-parity` |
+| Q-01 | Якість | Відкат міграцій перевірено лише вручну (`migrate <app> zero` → OK) | `tests/test_migrations.py` | 🟢 | — | ✅ `audit/05-quality` |
+| Q-02 | Якість | pre-commit перевіряє лише ruff бекенду | `.pre-commit-config.yaml` | 🟢 | — | ✅ `audit/05-quality` |
+| O-02 | Ops | У dev-compose сервіс `api` без healthcheck | `docker-compose.yml` | 🟢 | — | ✅ `audit/05-quality` |
 | P-02 | Паритет | Інші тексти повідомлень валідації довжини й типів (коди й поля ті самі) | `common/fields.py` | 🟢 | контрактний прогін | ⚠️ прийнято: клієнт показує текст за кодом помилки |
 | P-03 | Паритет | DRF додає заголовок `Allow` до кожної відповіді | DRF | 🟢 | контрактний прогін | ⚠️ прийнято: нешкідливо |
 | P-05 | Паритет | `?limit=&offset=` повертає сторінку `{count, next, results}` | `common/views_base.py` | 🟢 | контрактний прогін | ⚠️ навмисно, D-33 (без параметрів — як раніше) |
@@ -49,6 +49,7 @@
 | S-10 | Безпека | Пароль лише ≥ 8 символів, без перевірки на поширені (як у FastAPI) | `accounts/serializers.py` | 🟢 | — | план |
 | N-02 | Продуктивність | `review_ready` після кожної оцінки надсилає всі групи (як у FastAPI, W-26) | `games/engine` | 🟢 | — | план |
 | U-03 | Фронтенд | Дані з сервера й `localStorage` приводяться до типів без перевірки під час виконання | `api/http.ts`, `GameSocket.ts`, `storage.ts` | 🟢 | — | план |
+| L-01 | Тести | Locust вважав команду готовою одразу після рукостискання WebSocket, а сервер приймає сокет до перевірки токена й snapshot: під навантаженням гра стартувала раніше, частина команд «зникала» з вимірів (до 52 з 300) | `loadtest/locustfile.py` | 🟢 | повторний прогін 300 команд на 2 інстансах | ✅ `audit/06-perf` (готовність — лише після snapshot) |
 | O-01 | Ops | Docker-образи в цьому середовищі не збирались (Docker немає); CI `ops.yml` ще ніде не запускався | — | 🟡 | — | потрібна твоя дія |
 
 ### Перевірено — проблем немає
@@ -81,4 +82,31 @@
 
 ## Паритет
 
-До виправлень, за пунктами інвентарю й новими знахідками: див. `docs/FEATURE_INVENTORY.md` (колонка «Статус»).
+Інвентар (`docs/FEATURE_INVENTORY.md`, колонка «Статус», тест `tests/test_inventory.py`): **82 ✅ · 9 ⚠️ · 0 ❌** з 91 пункту, включно з 8 поведінками, знайденими лише контрактним прогоном (розділ 8 інвентарю).
+
+Контрактний прогін `scripts/contract_check.py` (256 кроків, стара версія з тегу `fastapi-final` поруч):
+
+| | До виправлень | Після |
+|---|---|---|
+| Кроки WebSocket (memory і Redis) | 123 / 123 однакові | 123 / 123 однакові |
+| Різні кроки всього | 32 | 30 — усі ⚠️ прийняті: тексти валідації (P-02), форма 404/405 у dev (P-06), пагінація (P-05), CORS preflight (P-07), версія в `/health` |
+| `--limits` (ліміти за замовчуванням) | 0 різних | 0 різних |
+
+## Цифри після аудиту
+
+**Тести** (повний прогін перед пакуванням — див. розділ «Фінальна перевірка»):
+
+<!-- FINAL -->
+
+**Locust** (`docs/LOAD_TEST.md`), одна VM з 2 ядрами, повтор під час аудиту:
+
+| Команд | Інстансів | Прийнято | Підтвердження p95 | Шторм: перепідключились, p95 |
+|---|---|---|---|---|
+| 30 | 1 | 450 / 450 (3 прогони) | 340–390 мс | — |
+| 30 | 2 | 450 / 450 (3 прогони) | 430–440 мс | — |
+| 150 | 1 | 423 / 450 | 2,2 с | 150 / 150, 0,81 с |
+| 150 | 2 | 450 / 450 | 1,2 с | 150 / 150, 0,39 с |
+| 300 | 1 | 592 / 900 | 2,5 с | 300 / 300, 1,7 с |
+| 300 | 2 | 889 / 900 | 2,1 с | 300 / 300, 1,3 с |
+
+Цифри README до аудиту (1,5 с / 0,78 с при 150; 900/900 при 300 на двох) **не відтворились точно**: картина та сама, підтвердження на 20–50 % повільніші. README й LEARNING_GUIDE оновлено новими цифрами з цією приміткою.
