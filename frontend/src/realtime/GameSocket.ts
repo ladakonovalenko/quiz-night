@@ -1,4 +1,4 @@
-import type { ClientMessageType, ServerMessage } from './protocol'
+import { describeIssues, ServerMessage, type ClientMessageType } from './protocol'
 import { backoffDelay, classifyClose, type CloseKind } from './reconnect'
 import { addSample, bestOffset, sampleFromMessage, sampleFromPing, type OffsetSample } from './timeSync'
 
@@ -166,7 +166,7 @@ export class GameSocket {
     }
 
     socket.onmessage = (event: MessageEvent) => {
-      const message = JSON.parse(String(event.data)) as ServerMessage
+      const message = parseServerMessage(String(event.data))
       this.trackClock(message)
       if (message.type !== 'pong') this.options.onMessage(message)
     }
@@ -248,4 +248,29 @@ export class GameSocket {
     this.flushTimer = null
     this.queue = []
   }
+}
+
+/**
+ * The edge of the app (U-03): a frame is checked against the protocol once, here. One that
+ * does not match (another server version, a proxy page) becomes an `error` message the game
+ * shows, and the details go to the console, instead of a crash deep in the UI.
+ */
+export function parseServerMessage(raw: string): ServerMessage {
+  let data: unknown
+  try {
+    data = JSON.parse(raw)
+  } catch {
+    console.error('Game socket: a frame that is not JSON', { raw: raw.slice(0, 200) })
+    return invalid('not JSON')
+  }
+  const parsed = ServerMessage.safeParse(data)
+  if (parsed.success) return parsed.data
+  const type = (data as { type?: unknown } | null)?.type
+  const details = describeIssues(parsed.error)
+  console.error(`Game socket: unexpected "${String(type)}" message: ${details}`, { message: data })
+  return invalid(`${String(type)}: ${details}`)
+}
+
+function invalid(details: string): ServerMessage {
+  return { type: 'error', payload: { code: 'invalid_server_message', message: details } }
 }

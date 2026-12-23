@@ -3,6 +3,7 @@ export const uk = {
   appName: 'Quiz Night',
 
   common: {
+    offline: 'Немає з’єднання. Застосунок запрацює, щойно мережа повернеться',
     save: 'Зберегти',
     saving: 'Зберігаю…',
     cancel: 'Скасувати',
@@ -243,6 +244,7 @@ export const uk = {
     password_too_common: 'Цей пароль надто поширений: він є у списках витоків',
     password_entirely_numeric: 'Пароль не може складатися лише з цифр',
     password_too_similar: 'Пароль надто схожий на ваш email чи ім’я',
+    invalid_server_message: 'Сервер надіслав те, чого застосунок не розуміє. Оновіть сторінку; якщо повториться — застосунок, можливо, застарів',
     internal_error: 'Щось пішло не так, спробуйте ще раз',
     not_authenticated: 'Увійдіть знову',
     invalid_token: 'Сесія закінчилась — увійдіть знову',

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { API_URL } from '../lib/config'
+import { z } from 'zod'
+
 import { ApiError, onSessionExpired, request, requestFile } from './http'
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -41,7 +43,7 @@ describe('request', () => {
     setCookie('qn_csrf=abc123; quiz-other=1')
     respond(201, { id: 5 })
 
-    const data = await request<{ id: number }>('POST', '/quizzes', { body: { title: 'Вечір' } })
+    const data = await request('POST', '/quizzes', { body: { title: 'Вечір' }, schema: z.object({ id: z.number() }) })
 
     expect(data).toEqual({ id: 5 })
     const { url, init } = fetchCall()
@@ -74,7 +76,7 @@ describe('silent refresh (S-07)', () => {
     respond(200, { host: { id: 1 } }) // POST /auth/refresh
     respond(200, [{ id: 7 }])
 
-    const data = await request('GET', '/quizzes')
+    const data = await request('GET', '/quizzes', { schema: z.array(z.object({ id: z.number() })) })
 
     expect(data).toEqual([{ id: 7 }])
     expect(fetchCall(1).url).toBe(`${API_URL}/auth/refresh`)
@@ -113,7 +115,8 @@ describe('silent refresh (S-07)', () => {
     respond(200, { host: { id: 1 } })
     respond(200, { id: 1, email: 'a@b.c' })
 
-    expect(await request('GET', '/auth/me')).toEqual({ id: 1, email: 'a@b.c' })
+    const me = await request('GET', '/auth/me', { schema: z.object({ id: z.number(), email: z.string() }) })
+    expect(me).toEqual({ id: 1, email: 'a@b.c' })
     expect(fetchCall(1).url).toBe(`${API_URL}/auth/refresh`)
   })
 
@@ -194,5 +197,27 @@ describe('field codes (S-10)', () => {
     const error = await errorOf(request('POST', '/auth/register', { body: {} }))
     expect(error.detailCode).toBe('password_too_common')
     expect(error.fields[0]?.field).toBe('password')
+  })
+})
+
+describe('responses are checked at the edge (U-03)', () => {
+  const Thing = z.object({ id: z.number(), name: z.string() })
+
+  it('a matching body is returned, typed', async () => {
+    respond(200, { id: 1, name: 'Квіз', extra: true })
+    const thing = await request('GET', '/things/1', { schema: Thing })
+    expect(thing).toEqual({ id: 1, name: 'Квіз' }) // unknown fields dropped
+  })
+
+  it('a body that does not match is a clear error, and is logged', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    respond(200, { id: '1' })
+
+    const error = await errorOf(request('GET', '/things/1', { schema: Thing }))
+
+    expect([error.status, error.code]).toEqual([200, 'invalid_response'])
+    expect(error.message).toContain('id')
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('GET /things/1'), expect.anything())
+    log.mockRestore()
   })
 })

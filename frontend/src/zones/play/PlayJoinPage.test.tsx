@@ -49,7 +49,7 @@ describe('PlayJoinPage', () => {
     const user = userEvent.setup()
     fetchMock.mockResolvedValueOnce(
       Response.json(
-        { team_id: 101, name: 'Котики', team_token: 'secret', game_code: CODE },
+        { team_id: 101, game_id: 7, name: 'Котики', team_token: 'secret', game_code: CODE },
         { status: 201 },
       ),
     )

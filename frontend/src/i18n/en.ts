@@ -12,6 +12,7 @@ export const en: Messages = {
   appName: 'Quiz Night',
 
   common: {
+    offline: 'No connection. The app works again as soon as you are back online',
     save: 'Save',
     saving: 'Saving…',
     cancel: 'Cancel',
@@ -251,6 +252,7 @@ export const en: Messages = {
     password_too_common: 'This password is too common: it is on lists of leaked passwords',
     password_entirely_numeric: 'The password cannot be only digits',
     password_too_similar: 'The password is too similar to your email or name',
+    invalid_server_message: 'The server sent something this app does not understand. Reload the page; if it repeats, the app may be out of date',
     internal_error: 'Something went wrong, please try again',
     not_authenticated: 'Please sign in again',
     invalid_token: 'Your session has expired. Please sign in again',

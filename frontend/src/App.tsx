@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { RouterProvider } from 'react-router'
 
+import { OfflineBanner } from './components/OfflineBanner'
 import { lang, onLangChange } from './i18n'
 import { router } from './router'
 
@@ -8,6 +9,11 @@ import { router } from './router'
 export function App() {
   const [current, setCurrent] = useState(lang)
   useEffect(() => onLangChange(setCurrent), [])
-  return <RouterProvider key={current} router={router} />
+  return (
+    <>
+      <OfflineBanner />
+      <RouterProvider key={current} router={router} />
+    </>
+  )
 }
 

@@ -1,157 +1,182 @@
-// WebSocket protocol types (mirror backend/games/engine/snapshot.py and messages.py).
+// WebSocket protocol (mirrors backend/games/engine/snapshot.py and messages.py).
+//
+// U-03: the schemas are the source; the types are inferred from them (z.infer), so they
+// cannot drift apart. Every message from the server is checked once, at the edge
+// (GameSocket); the rest of the app can trust the types.
+import { z } from 'zod'
 
-export type Phase =
-  | 'lobby'
-  | 'question_active'
-  | 'question_closed'
-  | 'review'
-  | 'answer_revealed'
-  | 'leaderboard'
-  | 'finished'
+export const Phase = z.enum([
+  'lobby',
+  'question_active',
+  'question_closed',
+  'review',
+  'answer_revealed',
+  'leaderboard',
+  'finished',
+])
+export type Phase = z.infer<typeof Phase>
 
-export type Role = 'host' | 'team' | 'screen'
+export const Role = z.enum(['host', 'team', 'screen'])
+export type Role = z.infer<typeof Role>
 
-export interface TeamInfo {
-  id: number
-  name: string
-}
+export const TeamInfo = z.object({ id: z.number(), name: z.string() })
+export type TeamInfo = z.infer<typeof TeamInfo>
 
-export interface PublicQuestion {
-  id: number
-  number: number
-  total: number
-  round: { number: number; title: string }
-  number_in_round: number
-  text: string
-  points: number
-  answer_time_sec: number
-}
+export const PublicQuestion = z.object({
+  id: z.number(),
+  number: z.number(),
+  total: z.number(),
+  round: z.object({ number: z.number(), title: z.string() }),
+  number_in_round: z.number(),
+  text: z.string(),
+  points: z.number(),
+  answer_time_sec: z.number(),
+})
+export type PublicQuestion = z.infer<typeof PublicQuestion>
 
-export interface Timer {
-  ends_at: number // Unix ms, server clock
-  server_now: number
-  remaining_ms: number
-}
+export const Timer = z.object({
+  ends_at: z.number(), // Unix ms, server clock
+  server_now: z.number(),
+  remaining_ms: z.number(),
+})
+export type Timer = z.infer<typeof Timer>
 
-export interface Reveal {
-  correct_answer: string
-  explanation: string | null
-}
+export const Reveal = z.object({ correct_answer: z.string(), explanation: z.string().nullable() })
+export type Reveal = z.infer<typeof Reveal>
 
-export interface Standing {
-  team_id: number
-  name: string
-  score: number
-  delta: number
-  place: number
-}
+export const Standing = z.object({
+  team_id: z.number(),
+  name: z.string(),
+  score: z.number(),
+  delta: z.number(),
+  place: z.number(),
+})
+export type Standing = z.infer<typeof Standing>
 
-export interface AnswersCount {
-  submitted: number
-  total: number
-}
+export const AnswersCount = z.object({ submitted: z.number(), total: z.number() })
+export type AnswersCount = z.infer<typeof AnswersCount>
 
-export type Verdict = 'pending' | 'correct' | 'incorrect' | 'mixed'
+export const Verdict = z.enum(['pending', 'correct', 'incorrect', 'mixed'])
+export type Verdict = z.infer<typeof Verdict>
 
-export interface GroupVariant {
-  text: string
-  count: number
-  team_ids: number[]
-}
+export const GroupVariant = z.object({ text: z.string(), count: z.number(), team_ids: z.array(z.number()) })
+export type GroupVariant = z.infer<typeof GroupVariant>
 
-export interface AnswerGroup {
-  id: string
-  representative: string
-  count: number
-  team_ids: number[]
-  variants: GroupVariant[]
-  likely_correct: boolean
-  match_score: number
-  verdict: Verdict
-}
+export const AnswerGroup = z.object({
+  id: z.string(),
+  representative: z.string(),
+  count: z.number(),
+  team_ids: z.array(z.number()),
+  variants: z.array(GroupVariant),
+  likely_correct: z.boolean(),
+  match_score: z.number(),
+  verdict: Verdict,
+})
+export type AnswerGroup = z.infer<typeof AnswerGroup>
 
-export interface HostAnswer {
-  team_id: number
-  team_name: string
-  text: string
-  is_correct: boolean | null
-  points_awarded: number
-}
+export const HostAnswer = z.object({
+  team_id: z.number(),
+  team_name: z.string(),
+  text: z.string(),
+  is_correct: z.boolean().nullable(),
+  points_awarded: z.number(),
+})
+export type HostAnswer = z.infer<typeof HostAnswer>
 
-export interface HostPart {
-  question_index: number
-  answers_count: AnswersCount
-  correct_answer: string | null
-  accepted_variants: string[]
-  explanation: string | null
-  answers: HostAnswer[]
-  groups: AnswerGroup[]
-  scores: { team_id: number; score: number }[]
-}
+export const HostPart = z.object({
+  question_index: z.number(),
+  answers_count: AnswersCount,
+  correct_answer: z.string().nullable(),
+  accepted_variants: z.array(z.string()),
+  explanation: z.string().nullable(),
+  answers: z.array(HostAnswer),
+  groups: z.array(AnswerGroup),
+  scores: z.array(z.object({ team_id: z.number(), score: z.number() })),
+})
+export type HostPart = z.infer<typeof HostPart>
 
-export interface MyAnswer {
-  question_id: number
-  text: string
-  is_correct: boolean | null
-  points_awarded: number | null
-}
+export const MyAnswer = z.object({
+  question_id: z.number(),
+  text: z.string(),
+  is_correct: z.boolean().nullable(),
+  points_awarded: z.number().nullable(),
+})
+export type MyAnswer = z.infer<typeof MyAnswer>
 
-export interface TeamPart {
-  team_id: number
-  name: string | null
-  score: number
-  answer: MyAnswer | null
-}
+export const TeamPart = z.object({
+  team_id: z.number(),
+  name: z.string().nullable(),
+  score: z.number(),
+  answer: MyAnswer.nullable(),
+})
+export type TeamPart = z.infer<typeof TeamPart>
 
-export interface Snapshot {
-  role: Role
-  server_now: number
-  game: {
-    id: number
-    code: string
-    quiz_title: string
-    phase: Phase
-    version: number
-    question_count: number
-  }
-  teams: TeamInfo[]
-  question: PublicQuestion | null
-  timer: Timer | null
-  reveal: Reveal | null
-  leaderboard: Standing[] | null
-  host?: HostPart
-  me?: TeamPart
-  screen?: { answers_count: AnswersCount }
-}
+export const Snapshot = z.object({
+  role: Role,
+  server_now: z.number(),
+  game: z.object({
+    id: z.number(),
+    code: z.string(),
+    quiz_title: z.string(),
+    phase: Phase,
+    version: z.number(),
+    question_count: z.number(),
+  }),
+  teams: z.array(TeamInfo),
+  question: PublicQuestion.nullable(),
+  timer: Timer.nullable(),
+  reveal: Reveal.nullable(),
+  leaderboard: z.array(Standing).nullable(),
+  host: HostPart.optional(),
+  me: TeamPart.optional(),
+  screen: z.object({ answers_count: AnswersCount }).optional(),
+})
+export type Snapshot = z.infer<typeof Snapshot>
+
+const msg = <T extends string, P extends z.ZodType>(type: T, payload: P) =>
+  z.object({ type: z.literal(type), payload })
 
 /** Every message the server can send. */
-export type ServerMessage =
-  | { type: 'snapshot'; payload: Snapshot }
-  | { type: 'team_joined'; payload: { team: TeamInfo; team_count: number } }
-  | { type: 'question_started'; payload: { question: PublicQuestion } & Timer }
-  | { type: 'answers_count'; payload: AnswersCount }
-  | { type: 'answer_accepted'; payload: { question_id: number; text: string; updated: boolean } }
-  | { type: 'answer_rejected'; payload: { reason: string; message: string } }
-  | { type: 'question_closed'; payload: { question_id: number; reason: 'host' | 'timer' } }
-  | { type: 'review_ready'; payload: { question_id: number; groups: AnswerGroup[] } }
+export const ServerMessage = z.discriminatedUnion('type', [
+  msg('snapshot', Snapshot),
+  msg('team_joined', z.object({ team: TeamInfo, team_count: z.number() })),
+  msg('question_started', Timer.extend({ question: PublicQuestion })),
+  msg('answers_count', AnswersCount),
+  msg('answer_accepted', z.object({ question_id: z.number(), text: z.string(), updated: z.boolean() })),
+  msg('answer_rejected', z.object({ reason: z.string(), message: z.string() })),
+  msg('question_closed', z.object({ question_id: z.number(), reason: z.enum(['host', 'timer']) })),
+  msg('review_ready', z.object({ question_id: z.number(), groups: z.array(AnswerGroup) })),
   // After a verdict: only the groups it touched (the rest are unchanged).
-  | { type: 'review_groups_updated'; payload: { question_id: number; groups: AnswerGroup[] } }
-  | {
-      type: 'answer_revealed'
-      payload: {
-        question_id: number
-        correct_answer: string
-        explanation: string | null
-        correct_count?: number
-        answered_count?: number
-        your_answer?: { text: string; is_correct: boolean; points_awarded: number } | null
-        your_score?: number
-      }
-    }
-  | { type: 'leaderboard'; payload: { teams: Standing[] } }
-  | { type: 'game_finished'; payload: { leaderboard: Standing[] } }
-  | { type: 'error'; payload: { code: string; message: string } }
-  | { type: 'pong'; payload: { server_now: number } }
+  msg('review_groups_updated', z.object({ question_id: z.number(), groups: z.array(AnswerGroup) })),
+  msg(
+    'answer_revealed',
+    z.object({
+      question_id: z.number(),
+      correct_answer: z.string(),
+      explanation: z.string().nullable(),
+      correct_count: z.number().optional(),
+      answered_count: z.number().optional(),
+      your_answer: z
+        .object({ text: z.string(), is_correct: z.boolean(), points_awarded: z.number() })
+        .nullable()
+        .optional(),
+      your_score: z.number().optional(),
+    }),
+  ),
+  msg('leaderboard', z.object({ teams: z.array(Standing) })),
+  msg('game_finished', z.object({ leaderboard: z.array(Standing) })),
+  msg('error', z.object({ code: z.string(), message: z.string() })),
+  msg('pong', z.object({ server_now: z.number() })),
+])
+export type ServerMessage = z.infer<typeof ServerMessage>
+
+/** A short, readable reason why a message did not match (for the log and the toast). */
+export function describeIssues(error: z.ZodError): string {
+  return error.issues
+    .slice(0, 3)
+    .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+    .join('; ')
+}
 
 export type ClientMessageType =
   | 'submit_answer'
