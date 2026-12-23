@@ -64,6 +64,9 @@ class AppSettings(BaseSettings):
     # (instances x this) + workers below the server's max_connections (often 100, or
     # much less on small hosted plans).
     db_pool_size: int = Field(default=10, ge=0, le=100)
+    # Path of the Django admin (the quiz editor). Changing it hides the sign-in form from
+    # bots that try /admin/ on every site; its sign-in is limited like /auth/login anyway.
+    admin_url: str = Field(default="admin/", pattern=r"^[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*/$")
     # ---------- observability ----------
     # text = readable lines (dev); json = one JSON object per line (prod, log collectors).
     log_format: Literal["text", "json"] = "text"

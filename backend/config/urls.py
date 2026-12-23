@@ -1,8 +1,10 @@
+from django.conf import settings
 from django.contrib import admin
 from django.urls import path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from accounts.views import LoginView, MeView, RegisterView
+from common.admin_security import limited_admin_login
 from common.views import HealthView, MetricsView, ReadyView
 from games.views import (
     GameDetailView,
@@ -52,8 +54,9 @@ urlpatterns = [
     path("games/<str:game_id>/teams", TeamListView.as_view(), name="teams"),
     path("games/<str:game_id>/report.csv", GameReportView.as_view(), name="report"),
     path("join/<str:code>", JoinView.as_view(), name="join"),
-    # admin and API docs
-    path("admin/", admin.site.urls),
+    # admin (path from ADMIN_URL; its sign-in shares the /auth/login limit) and API docs
+    path(f"{settings.APP.admin_url}login/", limited_admin_login, name="admin-login"),
+    path(settings.APP.admin_url, admin.site.urls),
     path("api/schema", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger"),
 ]
