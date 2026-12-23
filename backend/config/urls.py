@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.contrib import admin
 from django.urls import path
+from django.views.generic import RedirectView
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from accounts.views import LoginView, MeView, RegisterView
@@ -59,6 +60,10 @@ urlpatterns = [
     path(settings.APP.admin_url, admin.site.urls),
     path("api/schema", SpectacularAPIView.as_view(), name="schema"),
     path("api/docs", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger"),
+    # Where the FastAPI version had its docs (audit P-08).
+    path("docs", RedirectView.as_view(url="/api/docs", permanent=True)),
+    path("redoc", RedirectView.as_view(url="/api/docs", permanent=True)),
+    path("openapi.json", RedirectView.as_view(url="/api/schema", permanent=True)),
 ]
 
 handler404 = "common.errors.json_404"

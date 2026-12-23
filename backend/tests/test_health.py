@@ -1,3 +1,5 @@
+import pytest
+from httpx import AsyncClient
 from starlette.testclient import TestClient
 
 from common import __version__
@@ -75,3 +77,16 @@ async def test_pagination_is_opt_in(client, host_headers) -> None:  # type: igno
     assert page["count"] == 3 and [q["title"] for q in page["results"]] == ["B", "A"]
     games = (await client.get("/games?limit=5", headers=host_headers)).json()
     assert games["count"] == 0 and games["results"] == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [("/docs", "/api/docs"), ("/redoc", "/api/docs"), ("/openapi.json", "/api/schema")],
+)
+async def test_old_api_doc_urls_lead_to_the_new_ones(
+    client: AsyncClient, old: str, new: str
+) -> None:
+    """The FastAPI version served its docs at /docs, /redoc and /openapi.json (audit P-08)."""
+    response = await client.get(old)
+    assert response.status_code == 301
+    assert response.headers["location"] == new
