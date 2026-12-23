@@ -41,7 +41,7 @@ jobs:
         run: npm run lint
 
       - name: Tests (vitest)
-        run: npm test
+        run: npm run test:coverage   # vitest + coverage floor (vite.config.ts)
 
       - name: Build
         run: npm run build
