@@ -36,3 +36,8 @@ Thumbs.db
 
 # Local database backups (docs/AUDIT.md, 7.4)
 backups/
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/
+frontend/blob-report/

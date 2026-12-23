@@ -386,3 +386,23 @@ async def test_report_is_built_on_demand_when_the_task_did_not_run(
     assert response.headers["content-type"] == "text/csv; charset=utf-8"
     assert f"quiz-night-{game['code']}.csv" in response.headers["content-disposition"]
     assert "Котики" in response.text
+
+
+async def test_join_gives_its_db_connection_back_before_waiting_for_the_hub(
+    client: AsyncClient, host_headers: dict, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With a pool, a join that holds its connection while the hub needs one deadlocks."""
+    from games import views
+
+    seen: list[bool] = []
+
+    def fake_async_to_sync(fn: object) -> object:
+        def call(*_args: object) -> None:
+            seen.append(views.db_connection.connection is None)  # in the view's thread
+
+        return call
+
+    monkeypatch.setattr(views, "async_to_sync", fake_async_to_sync)
+    game = await create_game(client, host_headers)
+    await join(client, game["code"], "Котики")
+    assert seen == [True]
