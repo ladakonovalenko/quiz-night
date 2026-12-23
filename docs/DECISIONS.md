@@ -611,3 +611,63 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Chosen.** A text cell starting with `= + - @`, a tab or a carriage return gets a leading apostrophe (OWASP's recommendation for CSV injection). Answers like `-5` therefore show as `'-5` in a plain text editor; spreadsheets show them as text.
 
 **Alternatives.** Dropping such characters (changes what players wrote); exporting `.xlsx` (no formulas from strings, but one more dependency and no plain-text file).
+
+## D-61 · Review verdicts send only the groups they touched (N-02)
+
+**Chosen.** After `host:judge` the host gets `review_groups_updated` with the changed groups, not a full `review_ready`. The client merges them by id; a reconnect still gets the full list in the snapshot. Measured with 50 teams and 28 groups: 6 211 → 291 bytes per verdict, 173 908 → 8 155 bytes for judging every group (`scripts/measure_review_size.py`).
+
+**Alternatives.** JSON Patch (generic, but harder to read and to test); keeping the full list (simple, but grows with teams × verdicts on the slowest link, the host's phone).
+
+## D-62 · Sessions in httpOnly cookies, one site for the app and the API (S-08)
+
+**Chosen.** Access and refresh tokens live in `httpOnly` cookies (`Secure` in production, `SameSite=Lax`); page scripts cannot read them, so an XSS cannot steal a session. Writes authenticated by the cookie need `X-CSRF-Token` equal to the readable `qn_csrf` cookie (double submit). The API also answers under `/api`, so the app and the API share one site: cookies stay first-party. Bearer headers still work for programs (no CSRF needed: browsers never send them by themselves).
+
+**Alternatives.** Tokens in localStorage (readable by any script on the page, what S-08 was about); a cookie on another site (vercel.app and onrender.com are different sites: Safari and Firefox block or partition such cookies).
+
+## D-63 · Access token 15 minutes, refresh token 14 days with rotation (S-07)
+
+**Chosen.** simplejwt with the blacklist app: a used refresh token is blacklisted and a new pair is issued; replaying the old one is refused; logout blacklists it. The client refreshes silently once on a 401 (one shared request for all callers). Tokens carry a `jti`, so tokens issued by the FastAPI version are not accepted: **after the switch every host signs in once more** (their passwords are unchanged).
+
+**Alternatives.** One long token (cannot be revoked); server-side sessions (one more store to scale; JWT already verified everywhere).
+
+## D-64 · Django's password validators on sign-up (S-10)
+
+**Chosen.** Similar to the email or name, shorter than 8, too common, only digits → 422 with a code per rule (`password_too_common` …). The API text stays English (D-56); the app shows its own Ukrainian/English text by code. Existing passwords are not re-checked.
+
+**Alternatives.** A strength meter only in the browser (bypassed by any client); zxcvbn on the server (a heavier dependency for little gain at this size).
+
+## D-65 · The host's WebSocket uses a one-time ticket; teams keep their tokens
+
+**Chosen.** `POST /auth/ws-ticket {game_code}` returns a random ticket valid 30 s, for one game, used once (Redis `GETDEL`); the socket URL carries `?ticket=`, never the JWT (URLs end up in logs and history). Teams and room screens keep their per-game tokens: they are not accounts, unlock one game only, can be re-issued by the host, and a phone that reloads must rejoin without signing in. They stay in localStorage, now validated by zod on read (U-03).
+
+**Alternatives.** The JWT in the URL (logged by proxies); cookies for teams (a phone in a bar may block third-party storage, and one browser could not play two teams for testing).
+
+## D-66 · An answer counts by when it arrived, not when its turn came (load finding)
+
+**Chosen.** The consumer stamps `received_at` when a message arrives; the engine accepts it if it arrived before the deadline, even when the game lock (shared by all teams) is reached after it. A cross-instance in-flight counter in Redis makes `open_review` wait (up to 5 s) for answers already received. Before: at 300 teams on one instance 576 of 900 answers were accepted (median of 3 runs, 530–598), and every one of the 1 117 refused answers across the runs had arrived before the deadline; after: 900 of 900 in every run (`docs/LOAD_TEST.md`). The column `question_closed_at` is new; rows imported from the FastAPI version keep NULL there, which keeps the old rule: an answer to a closed question is refused.
+
+**Alternatives.** A bigger grace period (still loses answers under more load, and lets truly late ones in); one lock per team (the deadline and review still need a game-wide order).
+
+## D-67 · Storage outages fail in about 3 seconds with a clear code (R-02)
+
+**Chosen.** `DB_TIMEOUT_SECONDS` and `REDIS_TIMEOUT_SECONDS` (3 s by default) bound connecting, waiting for a pooled connection and socket reads. The API answers 503 `service_unavailable` with `Retry-After: 3`; the WebSocket sends `error service_unavailable`. Measured: a stopped Postgres 10.0 s `internal_error` → 3.0 s; a paused Redis 5.0 s → 3.0 s.
+
+**Alternatives.** Library defaults (10 s and more, then a generic 500); a circuit breaker (more state for an app that runs one or two instances).
+
+## D-68 · The Django server serves the built app; one Render service instead of Render + Vercel
+
+**Chosen.** The root `Dockerfile` builds the frontend and the backend into one image; `common/spa.py` serves the app with the security headers `vercel.json` used to set (assets immutable, `index.html` no-cache). On Render, `ALLOWED_HOSTS` and `FRONTEND_ORIGIN` default to `RENDER_EXTERNAL_HOSTNAME`. The old Vercel project is told not to build from Git (`git.deploymentEnabled: false`) so a rollback finds it unchanged.
+
+**Alternatives.** Keep Vercel and proxy `/api` through Vercel rewrites (WebSockets are not proxied there, so the host and the teams would still need another site); a custom domain for both (possible later; one more thing to buy and set up now).
+
+## D-69 · The switch-over: a new database and an import, rehearsed (option b)
+
+**Chosen.** A new Postgres, the Django migrations, then `import_legacy` (D-28) copies every row from the old database, which is only read. `--dry-run` imports, checks every table against the source and rolls back; `scripts/rehearse_import.py` repeats the whole switch on a copy (restore → migrate → dry run → import → `migrate --check`). The old services keep running, with auto-deploy off, until the new ones passed a smoke game: a rollback is sending people back to the old address. Full steps: `docs/DEPLOY_CHECKLIST.md`.
+
+**Alternatives.** (a) migrating the old database in place (no clean rollback); (c) a new empty database (hosts lose their quizzes).
+
+## D-70 · Production variables are checked before the database is touched
+
+**Chosen.** `start.sh` runs `python -m common.env_check` before migrating: every problem is listed by name (never a value) and the start fails, so Render keeps the running version. `scripts/check_env.py --blueprint render.yaml` checks the Blueprint in CI: every needed variable declared, no typos, no literal secrets, `/ready`, migrations, `noeviction`. Settings errors no longer append their input (`hide_input_in_errors`): pydantic used to print the tail of the settings, part of a secret, into the logs.
+
+**Alternatives.** Rely on the settings failing inside Django (one problem per deploy, after migrations started, and with part of the input in the message).

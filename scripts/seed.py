@@ -3,16 +3,20 @@
 Works through the public REST API, so it seeds a local server and a deployed one alike.
 
     python scripts/seed.py
-    python scripts/seed.py --api https://quiz-api.example.com --email me@example.com
+    python scripts/seed.py --api https://quiz-api.example.com --email me@example.com  # asks the password
 
 Run it twice and it reuses the account and skips the quiz if it already exists.
 Requires: httpx (in backend/requirements-dev.txt).
 """
 
 import argparse
+import getpass
+import os
 import sys
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -160,19 +164,41 @@ def seed(api: httpx.Client, email: str, password: str, name: str) -> SeedResult:
     return SeedResult(quiz_id=quiz_id, created=True)
 
 
+DEMO_PASSWORD = "demo-password-123"
+
+
+def choose_password(
+    api: str, given: str | None, environ: Mapping[str, str], ask: Callable[[str], str]
+) -> tuple[str, bool]:
+    """(password, may it be printed). The demo password only for a local API; for a real
+    server SEED_PASSWORD or a hidden prompt, so it is not in the shell history."""
+    if given:
+        return given, False
+    host = urlsplit(api).hostname or ""
+    if host in {"localhost", "127.0.0.1"}:
+        return DEMO_PASSWORD, True
+    if environ.get("SEED_PASSWORD"):
+        return environ["SEED_PASSWORD"], False
+    return ask("Password for the host (hidden): "), False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--api", default="http://localhost:8000", help="API base URL")
     parser.add_argument("--email", default="demo@example.com")
-    parser.add_argument("--password", default="demo-password-123")
+    parser.add_argument(
+        "--password",
+        help="only for a local API; otherwise SEED_PASSWORD or a hidden prompt",
+    )
     parser.add_argument("--name", default="Демо-ведучий")
     args = parser.parse_args()
+    password, printable = choose_password(args.api, args.password, os.environ, getpass.getpass)
 
     try:
         with httpx.Client(base_url=args.api.rstrip("/"), timeout=15) as api:
-            result = seed(api, args.email, args.password, args.name)
+            result = seed(api, args.email, password, args.name)
     except SeedError as error:
         print(error, file=sys.stderr)
         sys.exit(1)
@@ -182,7 +208,8 @@ def main() -> None:
         return
     total = sum(len(q) for _, q in ROUNDS)
     print(f"Created «{QUIZ_TITLE}» (id {result.quiz_id}): {len(ROUNDS)} rounds, {total} questions.")
-    print(f"Log in at /host/login with {args.email} / {args.password}")
+    shown = password if printable else "(your password)"
+    print(f"Log in at /host/login with {args.email} / {shown}")
 
 
 if __name__ == "__main__":

@@ -12,6 +12,8 @@
 
 Кожне виправлення поведінки має тест, який спершу падав (`docs/prs/a0*.md`); зміни інструментів (pre-commit, CI, healthcheck) перевірено запуском. Статус «✅ гілка» — виправлено й злито в `main` у цій гілці; «план» — свідомо відкладено (розділ 9 `docs/AUDIT_GUIDE.md`); «⚠️ прийнято» — відмінність від FastAPI, яку лишаємо.
 
+> **Оновлення 23.12.2026 (гілки `next/01`–`next/06`).** Закрито все, що лишалось у плані: R-02, N-02, S-10, S-07, S-08, U-03, U-04, PWA (U-02), а також нова знахідка навантаження L-02 (відповіді, що прийшли вчасно, відхилялись). O-01 чекає на запуск Docker у тебе. Підготовку проду описано в `docs/DEPLOY_CHECKLIST.md`, пояснення простими словами — в `docs/NEXT_GUIDE.md`.
+
 ## Знахідки
 
 Критичність: 🔴 critical · 🟠 high · 🟡 medium · 🟢 low.
@@ -28,8 +30,8 @@
 | S-06 | Безпека / Ops | Прод стартує мовчки з `ALLOWED_HOSTS='*'`, базою `localhost` і CORS `localhost`, якщо змінні забули | `common/app_settings.py` | 🟡 | `APP_ENV=prod` лише з двома секретами → старт без помилок | ✅ `audit/01-security` |
 | P-01 | Паритет | API змішує мови: частина помилок українською (`LANGUAGE_CODE="uk"`: email, обов'язкові поля, межі чисел, 405), решта англійською; у FastAPI все було англійською | `config/settings/base.py` | 🟡 | контрактний прогін: 15 кроків з українськими повідомленнями | ✅ `audit/03-parity` |
 | U-01 | Фронтенд / a11y | QR-код (SVG) без текстової назви: axe `svg-img-alt` (serious) у лобі ведучого й на екрані | `components/game.tsx` | 🟡 | `frontend/e2e/a11y.spec.ts` | ✅ `audit/04-frontend` |
-| U-02 | Фронтенд | Немає маніфесту PWA, іконок і `theme-color` | `frontend/index.html`, `public/` | 🟡 | `ls public` — лише `favicon.svg` | ✅ `audit/04-frontend` (маніфест та іконки; service worker — план) |
-| U-04 | Тести | Покриття фронтенду 60 % рядків без порогу в CI; зони ведучого й екрана 28 % і 39 % | `vite.config.ts` | 🟡 | `npx vitest run --coverage` | ✅ `audit/04-frontend` (поріг у CI; зони ведучого й екрана — план) |
+| U-02 | Фронтенд | Немає маніфесту PWA, іконок і `theme-color` | `frontend/index.html`, `public/` | 🟡 | `ls public` — лише `favicon.svg` | ✅ `audit/04-frontend` (маніфест, іконки); ✅ `next/04-frontend`: service worker, офлайн-оболонка, банер «немає з'єднання», API/WS не кешуються, перевірка встановлюваності Chrome — `[]` |
+| U-04 | Тести | Покриття фронтенду 60 % рядків без порогу в CI; зони ведучого й екрана 28 % і 39 % | `vite.config.ts` | 🟡 | `npx vitest run --coverage` | ✅ `next/04-frontend`: ведучий 28 → 94 %, екран 39 → 97 %, загалом 92,8 % рядків; поріг кожної зони ≥ 70 % у CI |
 | P-04 | Паритет | `Authorization: Basic …` або `Bearer` без токена → `invalid_token` замість `not_authenticated` | `accounts/authentication.py` | 🟢 | контрактний прогін, кроки `me:basic`, `me:bearer-only` | ✅ `audit/03-parity` |
 | P-08 | Паритет | Документація API переїхала (`/docs` → `/api/docs`, `/openapi.json` → `/api/schema`), `/redoc` зник; в інвентарі цього не було | `config/urls.py` | 🟢 | порівняння маршрутів старої й нової версії | ✅ `audit/03-parity` (301 зі старих адрес) |
 | P-09 | Якість | `scripts/` більше не перевіряються mypy у CI (стара CI: `mypy app ../scripts`) | `.github/workflows/backend.yml` | 🟢 | порівняння workflow | ✅ `audit/03-parity` |
@@ -42,15 +44,16 @@
 | P-05 | Паритет | `?limit=&offset=` повертає сторінку `{count, next, results}` | `common/views_base.py` | 🟢 | контрактний прогін | ⚠️ навмисно, D-33 (без параметрів — як раніше) |
 | P-06 | Паритет | Невідомий шлях у dev (`DEBUG=True`) — HTML-сторінка Django; у проді JSON | Django | 🟢 | контрактний прогін | ⚠️ прийнято: лише dev |
 | P-07 | Паритет | Preflight CORS з чужого сайту: було 400, стало 200 без `Access-Control-Allow-Origin` | django-cors-headers | 🟢 | контрактний прогін | ⚠️ прийнято: браузер однаково блокує |
-| R-02 | Відмовостійкість | Postgres недоступний: команди мовчки чекають до 10 с (тайм-аут пулу), потім помилка | `common/app_settings.py` | 🟢 | `service postgresql stop` посеред питання | план |
+| R-02 | Відмовостійкість | Postgres недоступний: команди мовчки чекають до 10 с (тайм-аут пулу), потім помилка | `common/app_settings.py` | 🟢 | `service postgresql stop` посеред питання | ✅ `next/02-resilience`: Postgres 10,0 с → 3,0 с, Redis 5,0 → 3,0 с, код `service_unavailable` (D-67) |
 | R-03 | Відмовостійкість | Новий WebSocket, поки Redis недоступний: HTTP 500 на рукостисканні (клієнт повторює з backoff) | Channels | 🟢 | `redis-cli shutdown` + підключення | прийнято |
-| S-07 | Безпека | JWT живе 12 год, без refresh і відкликання (як у FastAPI) | `accounts/tokens.py` | 🟢 | — | план |
-| S-08 | Безпека | Токени ведучого й команди в `localStorage`: XSS їх украде (місць для XSS не знайдено, CSP суворий) | `frontend/src/lib/storage.ts` | 🟢 | — | план |
-| S-10 | Безпека | Пароль лише ≥ 8 символів, без перевірки на поширені (як у FastAPI) | `accounts/serializers.py` | 🟢 | — | план |
-| N-02 | Продуктивність | `review_ready` після кожної оцінки надсилає всі групи (як у FastAPI, W-26) | `games/engine` | 🟢 | — | план |
-| U-03 | Фронтенд | Дані з сервера й `localStorage` приводяться до типів без перевірки під час виконання | `api/http.ts`, `GameSocket.ts`, `storage.ts` | 🟢 | — | план |
+| S-07 | Безпека | JWT живе 12 год, без refresh і відкликання (як у FastAPI) | `accounts/tokens.py` | 🟢 | — | ✅ `next/03-security`: access 15 хв, refresh 14 днів із ротацією й чорним списком, вихід відкликає (D-63) |
+| S-08 | Безпека | Токени ведучого й команди в `localStorage`: XSS їх украде (місць для XSS не знайдено, CSP суворий) | `frontend/src/lib/storage.ts` | 🟢 | — | ✅ `next/03-security`: токени ведучого в httpOnly cookie, CSRF, квиток для WebSocket; токени команд лишились у localStorage свідомо (D-62, D-65) |
+| S-10 | Безпека | Пароль лише ≥ 8 символів, без перевірки на поширені (як у FastAPI) | `accounts/serializers.py` | 🟢 | — | ✅ `next/03-security`: валідатори Django з кодами, тексти UA/EN (D-64) |
+| N-02 | Продуктивність | `review_ready` після кожної оцінки надсилає всі групи (як у FastAPI, W-26) | `games/engine` | 🟢 | — | ✅ `next/02-resilience`: лише зачеплені групи, 6 211 → 291 Б на оцінку (D-61) |
+| U-03 | Фронтенд | Дані з сервера й `localStorage` приводяться до типів без перевірки під час виконання | `api/http.ts`, `GameSocket.ts`, `storage.ts` | 🟢 | — | ✅ `next/04-frontend`: zod для REST, WS і localStorage, типи виводяться зі схем |
 | L-01 | Тести | Locust вважав команду готовою одразу після рукостискання WebSocket, а сервер приймає сокет до перевірки токена й snapshot: під навантаженням гра стартувала раніше, частина команд «зникала» з вимірів (до 52 з 300) | `loadtest/locustfile.py` | 🟢 | повторний прогін 300 команд на 2 інстансах | ✅ `audit/06-perf` (готовність — лише після snapshot) |
-| O-01 | Ops | Docker-образи в цьому середовищі не збирались (Docker немає); CI `ops.yml` ще ніде не запускався | — | 🟡 | — | потрібна твоя дія |
+| L-02 | Навантаження | Під навантаженням відповіді, що прийшли **до** дедлайну, відхилялись як `time_is_up`: їх оцінювали в момент, коли черга до спільного замка гри доходила до них. 300 команд, 1 інстанс: прийнято 576 із 900 (медіана; 530–598) | `realtime/consumers.py`, `games/engine` | 🟠 | `python loadtest/run_matrix.py` | ✅ `next/01-load-loss`: час приходу + лічильник «у дорозі», 900/900 у кожному прогоні (D-66) |
+| O-01 | Ops | Docker-образи в цьому середовищі не збирались; CI `ops.yml` ще ніде не запускався | — | 🟡 | — | ⏳ потрібна твоя дія: тут Docker є, але Docker Hub заблоковано мережею середовища. Ті самі кроки (образ Render, погані змінні, смоук-гра з Postgres 18) є в `ops.yml` і `scripts/verify_local.ps1`; без Docker прод-подібний сервер пройшов смоук-гру |
 
 ### Перевірено — проблем немає
 

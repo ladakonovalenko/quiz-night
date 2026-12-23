@@ -41,6 +41,8 @@ docker compose -f docker-compose.prod.yml logs web | grep '"level": "ERROR"'
 | `quiz_ws_command_seconds{type}` | histogram | час обробки WS-команди: замок, рушій, Redis, Postgres, розсилка |
 | `quiz_http_request_seconds{view,method,status}` | histogram | час HTTP-запитів; мітка — назва маршруту, а не шлях, щоб не плодити мітки |
 | `quiz_celery_queue_length{queue}` | gauge | задачі, що чекають у черзі Celery |
+| `quiz_answer_rejections_total{reason,arrived}` | counter | відхилені відповіді за причиною (`time_is_up`, `question_closed`…) і за тим, чи прийшли вони до дедлайну (`before_deadline` / `after_deadline` / `unknown`). `arrived="before_deadline"` з `time_is_up` після D-66 має бути 0 |
+| `quiz_game_lock_wait_seconds` | histogram | скільки команда чекала на замок своєї гри: головна ознака перевантаження одного інстансу |
 
 Кожен інстанс має свої числа, а Prometheus складає їх: `sum(quiz_ws_connections)`.
 
@@ -55,7 +57,11 @@ docker compose -f docker-compose.prod.yml logs web | grep '"level": "ERROR"'
 histogram_quantile(0.95, sum by (le) (rate(quiz_ws_command_seconds_bucket{type="submit_answer"}[5m])))
 sum(rate(quiz_answers_total{result="rejected"}[5m])) / sum(rate(quiz_answers_total[5m]))
 max(quiz_celery_queue_length) > 100
+histogram_quantile(0.95, sum by (le) (rate(quiz_game_lock_wait_seconds_bucket[5m]))) > 1   # час додати інстанс
+sum(rate(quiz_answer_rejections_total{arrived="before_deadline"}[5m])) > 0                         # вчасні відповіді відхиляються: регрес
 ```
+
+На Render `METRICS_TOKEN` генерує Blueprint (`render.yaml`, `generateValue`): значення видно в Environment сервісу.
 
 ## Перевірки стану
 
