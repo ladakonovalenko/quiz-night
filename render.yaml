@@ -67,63 +67,72 @@ services:
         value: "5"
       - key: INSTANCE_NAME
         value: web
+      # No worker on the free plan: the report and the clean-up run in this service
+      # (games/background.py). "celery" once the worker below is turned on.
+      - key: BACKGROUND_TASKS
+        value: inline
 
-  - type: worker
-    name: quiz-night-worker
-    runtime: docker
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
-    region: frankfurt
-    # Background workers have no free plan. Without the worker the game works and the
-    # results CSV is built on request; only the clean-up of stale games stops.
-    plan: 0.5c-512mb
-    branch: main
-    autoDeployTrigger: "off"
-    # One worker with the beat inside (-B): exactly one beat, or periodic tasks run twice.
-    dockerCommand: >-
-      celery -A config worker -B -Q quiz --loglevel=info --concurrency=2
-      --schedule /tmp/celerybeat-schedule
-    envVars:
-      - key: APP_ENV
-        value: prod
-      - key: JWT_SECRET
-        fromService:
-          type: web
-          name: quiz-night
-          envVarKey: JWT_SECRET
-      - key: DJANGO_SECRET_KEY
-        fromService:
-          type: web
-          name: quiz-night
-          envVarKey: DJANGO_SECRET_KEY
-      - key: DATABASE_URL
-        fromDatabase:
-          name: quiz-night-db
-          property: connectionString
-      - key: REDIS_URL
-        fromService:
-          type: keyvalue
-          name: quiz-night-kv
-          property: connectionString
-      - key: STATE_STORE
-        value: redis
-      # A worker has no RENDER_EXTERNAL_HOSTNAME of its own: take the web service's.
-      - key: ALLOWED_HOSTS
-        fromService:
-          type: web
-          name: quiz-night
-          envVarKey: RENDER_EXTERNAL_HOSTNAME
-      - key: FRONTEND_ORIGIN
-        fromService:
-          type: web
-          name: quiz-night
-          envVarKey: RENDER_EXTERNAL_URL
-      - key: LOG_FORMAT
-        value: json
-      - key: DB_POOL_SIZE
-        value: "2"
-      - key: INSTANCE_NAME
-        value: worker
+  # Celery worker with the beat inside. Background workers have no free plan, so it is
+  # off: BACKGROUND_TASKS=inline above makes the web service build the report after each
+  # game and clean up stale games itself. To turn the worker on:
+  #   1. between "worker: begin" and "worker: end" remove "# " after the two spaces;
+  #   2. in the web service above set BACKGROUND_TASKS to "celery";
+  #   3. python scripts/check_env.py --blueprint render.yaml -> OK, commit, push.
+  # One worker with -B: exactly one beat, or periodic tasks would run twice.
+  # --- worker: begin ----------------------------------------------------------------
+  # - type: worker
+  #   name: quiz-night-worker
+  #   runtime: docker
+  #   dockerfilePath: ./Dockerfile
+  #   dockerContext: .
+  #   region: frankfurt
+  #   plan: 0.5c-512mb
+  #   branch: main
+  #   autoDeployTrigger: "off"
+  #   dockerCommand: >-
+  #     celery -A config worker -B -Q quiz --loglevel=info --concurrency=2
+  #     --schedule /tmp/celerybeat-schedule
+  #   envVars:
+  #     - key: APP_ENV
+  #       value: prod
+  #     - key: JWT_SECRET
+  #       fromService:
+  #         type: web
+  #         name: quiz-night
+  #         envVarKey: JWT_SECRET
+  #     - key: DJANGO_SECRET_KEY
+  #       fromService:
+  #         type: web
+  #         name: quiz-night
+  #         envVarKey: DJANGO_SECRET_KEY
+  #     - key: DATABASE_URL
+  #       fromDatabase:
+  #         name: quiz-night-db
+  #         property: connectionString
+  #     - key: REDIS_URL
+  #       fromService:
+  #         type: keyvalue
+  #         name: quiz-night-kv
+  #         property: connectionString
+  #     - key: STATE_STORE
+  #       value: redis
+  #     - key: ALLOWED_HOSTS
+  #       fromService:
+  #         type: web
+  #         name: quiz-night
+  #         envVarKey: RENDER_EXTERNAL_HOSTNAME
+  #     - key: FRONTEND_ORIGIN
+  #       fromService:
+  #         type: web
+  #         name: quiz-night
+  #         envVarKey: RENDER_EXTERNAL_URL
+  #     - key: LOG_FORMAT
+  #       value: json
+  #     - key: DB_POOL_SIZE
+  #       value: "2"
+  #     - key: INSTANCE_NAME
+  #       value: worker
+  # --- worker: end ------------------------------------------------------------------
 
   - type: keyvalue
     name: quiz-night-kv

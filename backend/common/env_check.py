@@ -100,6 +100,17 @@ def check_blueprint(data: dict[str, Any], root: Path) -> BlueprintReport:
                 report.problems.append(
                     f"{name}: nothing runs the migrations (RUN_MIGRATIONS=1 or a preDeployCommand)"
                 )
+    has_worker = any(s.get("type") == "worker" for s in services)
+    for svc in app_services:
+        if svc.get("type") != "web":
+            continue
+        entries = {e["key"]: e for e in svc.get("envVars") or [] if "key" in e}
+        mode = (entries.get("BACKGROUND_TASKS") or {}).get("value", "celery")
+        if mode != "inline" and not has_worker:
+            report.problems.append(
+                f"{svc.get('name', '?')}: BACKGROUND_TASKS is {mode} but there is no worker "
+                "(set it to inline, or turn the worker on)"
+            )
     for svc in services:
         if svc.get("type") in {"keyvalue", "redis"} and svc.get("maxmemoryPolicy") != "noeviction":
             report.problems.append(

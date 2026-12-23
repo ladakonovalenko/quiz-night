@@ -57,8 +57,25 @@ def test_a_misspelt_variable_is_reported(blueprint: dict[str, Any]) -> None:
     assert any("STATE_STOR" in p and "not read by the app" in p for p in problems)
 
 
+def with_worker(data: dict[str, Any]) -> dict[str, Any]:
+    """The Blueprint with its commented worker block turned on (BACKGROUND_TASKS=celery)."""
+    text = (ROOT / "render.yaml").read_text()
+    start = text.index("# --- worker: begin")
+    end = text.index("# --- worker: end")
+    block = "\n".join(
+        line.replace("  # ", "  ", 1) if line.startswith("  # ") else line
+        for line in text[start:end].splitlines()[1:]
+    )
+    data = copy.deepcopy(data)
+    data["services"].append(yaml.safe_load(block)[0])
+    web = service(data, "web")
+    drop(web, "BACKGROUND_TASKS")
+    web["envVars"].append({"key": "BACKGROUND_TASKS", "value": "celery"})
+    return data
+
+
 def test_missing_variables_are_reported_per_service(blueprint: dict[str, Any]) -> None:
-    broken = copy.deepcopy(blueprint)
+    broken = with_worker(blueprint)
     drop(service(broken, "worker"), "ALLOWED_HOSTS")
     drop(service(broken, "web"), "DATABASE_URL")
     problems = env_check.check_blueprint(broken, ROOT).problems
@@ -142,3 +159,38 @@ def test_the_script_checks_the_blueprint() -> None:
     assert result.returncode == 0, result.stdout + result.stderr
     assert "render.yaml: OK" in result.stdout
     assert "ADMIN_URL" in result.stdout  # what the person fills in when creating it
+
+
+# ---------- with or without a worker ----------
+
+
+def without_worker(data: dict[str, Any]) -> dict[str, Any]:
+    data = copy.deepcopy(data)
+    data["services"] = [s for s in data["services"] if s["type"] != "worker"]
+    return data
+
+
+def test_the_repository_blueprint_runs_without_a_worker(blueprint: dict[str, Any]) -> None:
+    """Render free has no worker: the web service does the background work (inline)."""
+    assert not any(s["type"] == "worker" for s in blueprint["services"])
+    web = {e["key"]: e for e in service(blueprint, "web")["envVars"]}
+    assert web["BACKGROUND_TASKS"]["value"] == "inline"
+
+
+def test_celery_mode_without_a_worker_is_refused(blueprint: dict[str, Any]) -> None:
+    data = without_worker(blueprint)
+    web = service(data, "web")
+    drop(web, "BACKGROUND_TASKS")
+    web["envVars"].append({"key": "BACKGROUND_TASKS", "value": "celery"})
+    problems = env_check.check_blueprint(data, ROOT).problems
+    assert any("BACKGROUND_TASKS" in p and "worker" in p for p in problems)
+    drop(web, "BACKGROUND_TASKS")  # the default is celery too
+    problems = env_check.check_blueprint(data, ROOT).problems
+    assert any("BACKGROUND_TASKS" in p and "worker" in p for p in problems)
+
+
+def test_the_commented_worker_block_is_a_valid_worker(blueprint: dict[str, Any]) -> None:
+    """Turning the worker on = uncommenting its block and BACKGROUND_TASKS=celery."""
+    data = with_worker(blueprint)
+    assert service(data, "worker")["name"] == "quiz-night-worker"
+    assert env_check.check_blueprint(data, ROOT).problems == []
