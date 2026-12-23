@@ -17,20 +17,18 @@ SCOPE_KEY = "quiz_runtime"
 @dataclass
 class Runtime:
     settings: AppSettings
-    # Filled by later stages: hub, limiters, ...
+    # Named objects for views and consumers: hub, limiters, channel layer alias...
     services: dict[str, Any] = field(default_factory=dict)
+    # Objects with async start()/stop(), run by the ASGI lifespan (stopped in reverse).
+    managed: list[Any] = field(default_factory=list)
 
     async def start(self) -> None:
-        for service in self.services.values():
-            start = getattr(service, "start", None)
-            if start is not None:
-                await start()
+        for service in self.managed:
+            await service.start()
 
     async def stop(self) -> None:
-        for service in reversed(list(self.services.values())):
-            stop = getattr(service, "stop", None)
-            if stop is not None:
-                await stop()
+        for service in reversed(self.managed):
+            await service.stop()
 
 
 def runtime_of(request: Any) -> Runtime:
