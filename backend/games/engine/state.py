@@ -114,8 +114,8 @@ class GameState:
     question_ends_at: datetime | None = None
     # When the question was closed (by the host or the timer). An answer that reached the
     # server before min(ends_at, closed_at) counts even if its turn came after the close.
-    # Not kept in Postgres: a game rebuilt from the database after a close has None here,
-    # and then a queued answer is refused (the safe side).
+    # Kept in Postgres too; None only for games closed before this field existed, and
+    # then a queued answer is refused (the safe side).
     question_closed_at: datetime | None = None
 
     # dicts keep insertion order: teams are listed in join order.
