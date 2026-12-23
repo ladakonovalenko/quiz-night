@@ -435,3 +435,17 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Why.** The same tests passing on both backends is the strongest proof of parity; rewriting them for the communicator would have tested the new code with new (possibly wrong) expectations.
 
 **Checked live.** The audit's 15 protocol probes (`/tmp/audit/probe.py`) against two uvicorn processes of the Django app sharing Redis: 15/15, including killing one server mid-question (the team reconnects to the other one and the timer still closes the question).
+
+## D-38 · Two instances behind nginx, round-robin, no sticky sessions
+
+**Chosen.** Compose profile `scaling`: `web1`, `web2` (Redis mode) and `nginx` (`deploy/nginx/scaling.conf`) with WebSocket upgrade headers, `X-Forwarded-For` appended by nginx (`TRUSTED_PROXY_HOPS=1`). Each instance names itself in the `X-Quiz-Instance` response header (`INSTANCE_NAME`). `scripts/prove_scaling.py` puts the projector and a team on different instances and shows the answer count arriving across Redis.
+
+**Alternatives.** `ip_hash` / sticky cookies.
+
+**Why.** The players of one game are on different instances anyway, and after a crash clients move to another instance; shared state handles both. See `docs/SCALING.md`.
+
+## D-39 · Per-IP limits shared through Redis (audit A-11), failing open
+
+**Chosen.** With `STATE_STORE=redis` the REST and WebSocket-handshake limits use `RedisSlidingWindow`: a sorted set per key, one Lua script (atomic, Redis server clock). If Redis does not answer, the request is allowed and a warning is logged. The connection-count limit per team stays per instance (a socket lives in one process).
+
+**Why.** Through nginx, 12 failed logins in a row got no 429: each instance counted its own 10. A shared window fixes that. Failing open keeps a Redis blip from locking a whole bar out; the limits are a brake on abuse, not the only line of defence (passwords are bcrypt, tokens are 256-bit).

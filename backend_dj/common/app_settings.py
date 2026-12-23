@@ -60,6 +60,9 @@ class AppSettings(BaseSettings):
     rest_join_per_minute: int = Field(default=60, ge=1)
     rest_auth_per_minute: int = Field(default=10, ge=1)
     rest_lookup_per_minute: int = Field(default=120, ge=1)
+    # Name of this server instance, sent as the X-Quiz-Instance response header
+    # (scaling demo: which instance served a request or a WebSocket). Empty = no header.
+    instance_name: str = ""
     # How many proxies in front of the app append to X-Forwarded-For (Render: 1, nginx: 1).
     trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
 

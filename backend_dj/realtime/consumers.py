@@ -10,6 +10,7 @@ import logging
 from typing import Any
 from urllib.parse import parse_qsl
 
+from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from pydantic import ValidationError
 
@@ -76,7 +77,8 @@ class GameConsumer(AsyncWebsocketConsumer):
     async def connect(self) -> None:
         settings = self.runtime.settings
         # Accept first: only an accepted socket can be closed with our own code and reason.
-        await self.accept()
+        headers = [(b"x-quiz-instance", settings.instance_name.encode())]
+        await self.accept(headers=headers if settings.instance_name else None)
 
         # A browser always sends Origin. A page on another site must not use the socket,
         # even with a stolen token (audit A-08). Scripts send no Origin and are let through.
@@ -93,7 +95,8 @@ class GameConsumer(AsyncWebsocketConsumer):
         # Before the token check, so guessing tokens costs no database queries.
         limiter = self.runtime.services["ws_handshake_limiter"]
         ip = client_ip_from_scope(self.scope, settings.trusted_proxy_hops)
-        if not limiter.allow(ip):
+        # The Redis-backed window makes a (fast) blocking call: keep it off the event loop.
+        if not await sync_to_async(limiter.allow, thread_sensitive=False)(ip):
             reason = f"Too many new connections, try again in {limiter.retry_after(ip)} s"
             logger.info("WebSocket refused with %s: %s", CloseCode.TOO_MANY_HANDSHAKES, reason)
             await self.close(code=CloseCode.TOO_MANY_HANDSHAKES, reason=reason)

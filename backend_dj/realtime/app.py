@@ -20,7 +20,7 @@ from redis.asyncio import Redis
 
 from common.app_settings import AppSettings, get_app_settings
 from common.runtime import SCOPE_KEY, Runtime
-from common.throttling import rest_limiters
+from common.throttling import rest_limiters, window
 from games.engine.clock import Clock, SystemClock
 from games.engine.state import Role
 from realtime.broadcast import ChannelLayerBroadcaster
@@ -28,7 +28,6 @@ from realtime.connections import ConnectionManager
 from realtime.db import GameDatabase
 from realtime.hub import GameHub, Sleeper
 from realtime.logging_setup import install_log_redaction
-from realtime.rate_limit import SlidingWindow
 from realtime.redis_store import LocalGameLocks, RedisGameLocks, RedisStateStore, RedisTimerClaims
 from realtime.store import InMemoryStateStore
 
@@ -76,6 +75,9 @@ class QuizApp:
         if scope["type"] == "lifespan":
             await self._lifespan(receive, send)
             return
+        name = self.runtime.settings.instance_name
+        if name and scope["type"] == "http":
+            send = _with_instance_header(send, name.encode())
         await self._router({**scope, SCOPE_KEY: self.runtime}, receive, send)
 
     async def _lifespan(self, receive: Receive, send: Send) -> None:
@@ -93,6 +95,18 @@ class QuizApp:
                 await self.runtime.stop()
                 await send({"type": "lifespan.shutdown.complete"})
                 return
+
+
+def _with_instance_header(send: Send, name: bytes) -> Send:
+    async def wrapped(message: MutableMapping[str, Any]) -> None:
+        if message["type"] == "http.response.start":
+            message = {
+                **message,
+                "headers": [*message.get("headers", []), (b"x-quiz-instance", name)],
+            }
+        await send(message)
+
+    return wrapped
 
 
 def _channel_layer(settings: AppSettings) -> Any:
@@ -164,7 +178,7 @@ def create_app(
         settings=settings,
         services={
             "rest_limiters": rest_limiters(settings),
-            "ws_handshake_limiter": SlidingWindow(settings.ws_handshakes_per_minute),
+            "ws_handshake_limiter": window(settings, "ws", settings.ws_handshakes_per_minute),
             "layer_alias": alias,
             "broadcaster": hub_service.broadcaster,
             "hub": hub_service.hub,
