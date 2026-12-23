@@ -500,7 +500,7 @@ Set-Location C:\dev
 Rename-Item quiz-night quiz-night-old            # стару копію відкласти, не видаляти
 git clone $HOME\Downloads\quiz-night.bundle quiz-night
 Set-Location quiz-night
-git bundle verify $HOME\Downloads\quiz-night.bundle   # "is okay"
+git bundle verify $HOME\Downloads\quiz-night.bundle   # без "error" — файл цілий
 # Гілки етапів зробити локальними (clone створює лише main):
 git branch -r | Select-String "origin/feat/" | ForEach-Object {
   $name = $_.ToString().Trim().Replace("origin/", ""); git branch $name "origin/$name"
@@ -524,6 +524,8 @@ if [ "$GIT_AUTHOR_EMAIL" = "local@quiz-night.invalid" ]; then
 fi
 '@ -- --all
 git log -3 --format="%an <%ae>  %s"            # перевір
+# Старі версії git зберіг як резерв у refs/original. Коли все добре — прибери їх:
+git for-each-ref --format="%(refname)" refs/original | ForEach-Object { git update-ref -d $_ }
 ```
 
 ### 13.2. Перевірити локально
