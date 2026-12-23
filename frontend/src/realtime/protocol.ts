@@ -134,6 +134,8 @@ export type ServerMessage =
   | { type: 'answer_rejected'; payload: { reason: string; message: string } }
   | { type: 'question_closed'; payload: { question_id: number; reason: 'host' | 'timer' } }
   | { type: 'review_ready'; payload: { question_id: number; groups: AnswerGroup[] } }
+  // After a verdict: only the groups it touched (the rest are unchanged).
+  | { type: 'review_groups_updated'; payload: { question_id: number; groups: AnswerGroup[] } }
   | {
       type: 'answer_revealed'
       payload: {

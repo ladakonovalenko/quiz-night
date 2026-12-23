@@ -65,7 +65,7 @@ TEMPLATES = [
     }
 ]
 
-DATABASES = {"default": database_config(APP.database_url, APP.db_pool_size)}
+DATABASES = {"default": database_config(APP.database_url, APP.db_pool_size, APP.db_timeout_seconds)}
 # 32-bit ids, like the FastAPI schema (and plenty for a quiz app).
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 AUTH_USER_MODEL = "accounts.Host"

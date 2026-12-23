@@ -472,9 +472,10 @@ def test_private_messages_reach_only_their_audience(tc: TestClient) -> None:
         return {m["type"] for m in seen[name]}
 
     # Only the host gets review groups; nobody else gets answers_count except host and screen.
-    assert "review_ready" in types("host")
+    assert "review_groups_updated" in types("host")
     for name in ("screen", "team_a", "team_b"):
         assert "review_ready" not in types(name)
+        assert "review_groups_updated" not in types(name)
     assert "answers_count" not in types("team_b")
     # Team A's private confirmation never reaches team B or the screen.
     for name in ("screen", "team_b"):

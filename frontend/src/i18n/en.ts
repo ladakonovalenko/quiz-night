@@ -246,6 +246,7 @@ export const en: Messages = {
     wrong_question: 'This question is no longer active',
     forbidden: 'You are not allowed to do this',
     invalid_transition: 'This action is not available right now',
+    service_unavailable: 'The game server cannot reach its storage right now. Try again in a moment',
     internal_error: 'Something went wrong, please try again',
     not_authenticated: 'Please sign in again',
     invalid_token: 'Your session has expired. Please sign in again',

@@ -183,7 +183,17 @@ def _judge(state: GameState, cmd: object, _actor: Actor, now: datetime) -> list[
         answer.points_awarded = question.points if cmd.is_correct else 0
         answer.judged_at = now
 
-    return [_review_message(state)]
+    # Only the groups this verdict touched (N-02): the host already has the rest from
+    # review_ready, and a reconnect gets every group in the snapshot.
+    judged = set(team_ids)
+    touched = frozenset(g.id for g in state.groups if judged.intersection(g.team_ids))
+    return [
+        Outgoing(
+            Audience.host(),
+            "review_groups_updated",
+            {"question_id": question.id, "groups": groups_payload(state, only=touched)},
+        )
+    ]
 
 
 def _reveal(state: GameState, _cmd: object, _actor: Actor, _now: datetime) -> list[Outgoing]:

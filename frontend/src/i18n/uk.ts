@@ -238,6 +238,7 @@ export const uk = {
     wrong_question: 'Це питання вже неактивне',
     forbidden: 'Немає прав на цю дію',
     invalid_transition: 'Зараз ця дія недоступна',
+    service_unavailable: 'Сервер гри зараз не може дістатися до сховища. Спробуйте ще раз за мить',
     internal_error: 'Щось пішло не так, спробуйте ще раз',
     not_authenticated: 'Увійдіть знову',
     invalid_token: 'Сесія закінчилась — увійдіть знову',

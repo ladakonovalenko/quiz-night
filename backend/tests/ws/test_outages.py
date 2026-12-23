@@ -10,6 +10,7 @@ from starlette.testclient import TestClient
 
 from games.models import Team
 from tests.ws.helpers import (
+    host_url,
     ok,
     receive_until,
     send,
@@ -57,3 +58,50 @@ def test_a_team_missing_from_the_live_state_is_picked_up_on_connect(
             assert "Сови" in [team["name"] for team in snap["teams"]]
             send(owls, "submit_answer", {"question_id": question["id"], "text": "Франко"})
             assert receive_until(owls, "answer_accepted")["text"] == "Франко"
+
+
+# ---------- R-02: a clear error, fast, when storage does not answer ----------
+
+
+def _store_fails(tc: TestClient, monkeypatch, error: Exception) -> None:
+    hub = tc.app.state.hub  # type: ignore[attr-defined]
+
+    async def fail(*_args: object, **_kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(hub, "_apply_and_save", fail)
+
+
+def _command_reply(tc: TestClient, monkeypatch, error: Exception) -> dict:
+    s = setup_game(tc, teams=("Котики",))
+    with tc.websocket_connect(host_url(s)) as host:
+        snapshot(host)
+        _store_fails(tc, monkeypatch, error)
+        send(host, "host:start_game")
+        return receive_until(host, "error")
+
+
+def test_redis_timeout_gives_service_unavailable(tc: TestClient, monkeypatch) -> None:
+    import redis.exceptions
+
+    reply = _command_reply(tc, monkeypatch, redis.exceptions.TimeoutError("Timeout reading"))
+    assert reply["code"] == "service_unavailable"
+
+
+def test_postgres_pool_timeout_gives_service_unavailable(tc: TestClient, monkeypatch) -> None:
+    from psycopg_pool import PoolTimeout
+
+    reply = _command_reply(tc, monkeypatch, PoolTimeout("couldn't get a connection after 3 s"))
+    assert reply["code"] == "service_unavailable"
+
+
+def test_lock_timeout_gives_service_unavailable(tc: TestClient, monkeypatch) -> None:
+    from realtime.redis_store import LockTimeout
+
+    reply = _command_reply(tc, monkeypatch, LockTimeout("Could not lock"))
+    assert reply["code"] == "service_unavailable"
+
+
+def test_a_real_bug_is_still_an_internal_error(tc: TestClient, monkeypatch) -> None:
+    reply = _command_reply(tc, monkeypatch, KeyError("bug"))
+    assert reply["code"] == "internal_error"
