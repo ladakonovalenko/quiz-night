@@ -194,3 +194,46 @@ class RedisTimerClaims:
     async def claim(self, game_id: int, question_id: int) -> bool:
         key = game_key(self._prefix, game_id, f"timeout:{question_id}")
         return bool(await self._redis.set(key, "1", nx=True, px=self._ttl_ms))
+
+
+# ---------- answers in flight (read from a socket, not processed yet) ----------
+
+
+class LocalInflightAnswers:
+    """One process: a plain counter per game."""
+
+    def __init__(self) -> None:
+        self._counts: dict[int, int] = {}
+
+    async def add(self, game_id: int, delta: int) -> None:
+        count = self._counts.get(game_id, 0) + delta
+        if count > 0:
+            self._counts[game_id] = count
+        else:
+            self._counts.pop(game_id, None)
+
+    async def count(self, game_id: int) -> int:
+        return self._counts.get(game_id, 0)
+
+
+class RedisInflightAnswers:
+    """Shared by all instances. The key expires, so the count of an instance that crashed
+    with answers in flight is forgotten after INFLIGHT_TTL_S (and the review never waits
+    more than REVIEW_WAITS_FOR_ANSWERS_S anyway)."""
+
+    INFLIGHT_TTL_S = 30
+
+    def __init__(self, redis: Redis, prefix: str = "quiz") -> None:
+        self._redis = redis
+        self._prefix = prefix
+
+    async def add(self, game_id: int, delta: int) -> None:
+        key = game_key(self._prefix, game_id, "inflight")
+        async with self._redis.pipeline(transaction=True) as pipe:
+            pipe.incrby(key, delta)
+            pipe.expire(key, self.INFLIGHT_TTL_S)
+            await pipe.execute()
+
+    async def count(self, game_id: int) -> int:
+        raw = await self._redis.get(game_key(self._prefix, game_id, "inflight"))
+        return max(0, int(raw)) if raw is not None else 0

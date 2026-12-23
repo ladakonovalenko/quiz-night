@@ -23,7 +23,8 @@ Measured (Locust "requests", type WS):
 
 Every answer a team should send ends in exactly one outcome, printed at the end and saved
 as <csv prefix>_answers.json (--csv given):
-    accepted | rejected:<reason> | server error:<code> | connection lost | no reply
+    accepted | rejected:<reason> | server error:<code> | connection lost
+    | no reply (nothing by the time the answer was revealed)
     | send failed | not sent (the team never got the question or never sent)
 With --metrics-urls (each instance's /metrics, reached directly, not through nginx) the
 server's own view is added: rejected answers split by whether they REACHED the server
@@ -411,6 +412,9 @@ class Team(User):
             elif kind == "question_closed":
                 if self.close_due is not None:  # we saw this question start
                     _fire(env, "timer close lag", max(0.0, received - self.close_due) * 1000)
+                # Not the end of a pending answer: one that arrived in time may still be
+                # accepted after the close (it waited for the game lock).
+            elif kind in ("answer_revealed", "game_finished"):
                 for question_id, sent in list(self.pending.items()):  # never answered
                     self.pending.pop(question_id)
                     _fire(env, "submit -> accepted", (received - sent) * 1000, "no reply")

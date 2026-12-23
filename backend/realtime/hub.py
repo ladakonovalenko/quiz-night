@@ -29,7 +29,7 @@ from games.engine.state import GameState, Phase, Role
 from realtime.connections import Connection, ConnectionManager
 from realtime.persistence import StaleGameState
 from realtime.protocol import message
-from realtime.redis_store import LocalTimerClaims
+from realtime.redis_store import LocalInflightAnswers, LocalTimerClaims
 from realtime.store import GameStateStore
 
 logger = logging.getLogger(__name__)
@@ -54,6 +54,16 @@ class TimerClaims(Protocol):
     async def claim(self, game_id: int, question_id: int) -> bool: ...
 
 
+class InflightAnswers(Protocol):
+    async def add(self, game_id: int, delta: int) -> None: ...
+    async def count(self, game_id: int) -> int: ...
+
+
+# The longest a review waits for answers that reached a socket before it (seconds): enough
+# for a queue behind the game lock under load, short enough if an instance crashed.
+REVIEW_WAITS_FOR_ANSWERS_S = 5.0
+
+
 class GameHub:
     def __init__(
         self,
@@ -66,6 +76,7 @@ class GameHub:
         clock: Clock,
         sleeper: Sleeper = asyncio.sleep,
         timer_claims: TimerClaims | None = None,
+        inflight: InflightAnswers | None = None,
     ) -> None:
         self.store = store
         self.locks = locks
@@ -75,6 +86,7 @@ class GameHub:
         self.clock = clock
         self._sleep = sleeper
         self._claims = timer_claims or LocalTimerClaims()
+        self._inflight = inflight or LocalInflightAnswers()
         self._timers: dict[int, tuple[int, asyncio.Task[None]]] = {}  # game -> (question, task)
 
     # ---------- loading ----------
@@ -123,8 +135,31 @@ class GameHub:
 
     # ---------- commands ----------
 
+    # ---------- answers in flight ----------
+
+    async def answer_arrived(self, game_id: int) -> None:
+        """A team's answer was read from its socket (it may now wait for the lock)."""
+        await self._inflight.add(game_id, 1)
+
+    async def answer_done(self, game_id: int) -> None:
+        await self._inflight.add(game_id, -1)
+
+    async def _wait_for_answers_in_flight(self, game_id: int) -> None:
+        """Across instances the game lock is not first come, first served: the host's
+        open_review could overtake an answer that arrived in time and still waits. So the
+        review first lets those answers through (without holding the lock)."""
+        loop = asyncio.get_running_loop()
+        give_up = loop.time() + REVIEW_WAITS_FOR_ANSWERS_S
+        while await self._inflight.count(game_id) > 0:
+            if loop.time() >= give_up:
+                logger.warning("Game %s: opening the review with answers still in flight", game_id)
+                return
+            await asyncio.sleep(0.02)
+
     async def handle(self, game_id: int, actor: Actor, command: c.Command) -> None:
         """Applies a command. Raises EngineError if the engine says no."""
+        if isinstance(command, c.OpenReview):
+            await self._wait_for_answers_in_flight(game_id)
         waiting = time.perf_counter()
         async with self.locks.acquire(game_id):
             GAME_LOCK_WAIT.observe(time.perf_counter() - waiting)

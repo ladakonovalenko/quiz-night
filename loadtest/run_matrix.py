@@ -140,9 +140,9 @@ def markdown(summary: dict[str, Any]) -> str:
     ]
     for config in summary["configs"].values():
         acc, ack = config["accepted"], config["ack_p95_ms"]
-        middle = sorted(
-            config["runs"], key=lambda r: r["answers"]["outcomes"].get("accepted", 0)
-        )[len(config["runs"]) // 2]
+        middle = sorted(config["runs"], key=lambda r: r["answers"]["outcomes"].get("accepted", 0))[
+            len(config["runs"]) // 2
+        ]
         outcomes = ", ".join(
             f"{k} {v}" for k, v in sorted(middle["answers"]["outcomes"].items()) if v
         )

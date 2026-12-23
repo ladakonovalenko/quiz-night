@@ -29,7 +29,13 @@ from realtime.connections import ConnectionManager
 from realtime.db import GameDatabase
 from realtime.hub import GameHub, Sleeper
 from realtime.logging_setup import install_log_redaction
-from realtime.redis_store import LocalGameLocks, RedisGameLocks, RedisStateStore, RedisTimerClaims
+from realtime.redis_store import (
+    LocalGameLocks,
+    RedisGameLocks,
+    RedisInflightAnswers,
+    RedisStateStore,
+    RedisTimerClaims,
+)
 from realtime.store import InMemoryStateStore
 
 logger = logging.getLogger(__name__)
@@ -157,6 +163,7 @@ def create_hub_service(
         database=GameDatabase(),
         clock=clock,
         timer_claims=RedisTimerClaims(redis, prefix),
+        inflight=RedisInflightAnswers(redis, prefix),
         sleeper=sleep,
     )
     return HubService(hub, broadcaster, redis)

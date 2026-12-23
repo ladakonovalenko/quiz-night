@@ -176,3 +176,66 @@ def test_an_answer_that_waited_past_the_review_is_rejected(
         assert result["type"] == "answer_rejected", result
         assert result["payload"]["reason"] == "question_closed"
         receive_until(host, "review_ready")
+
+
+# ---------- the review waits for answers that are still on their way (2 instances) ----------
+
+
+def test_opening_the_review_waits_for_answers_still_in_flight(
+    tc: TestClient, clock: FakeClock
+) -> None:
+    """Across instances the game lock is not first-come-first-served: the host's
+    open_review could overtake an answer that arrived in time and is still waiting for
+    the lock. The hub counts answers in flight per game; the review waits for them."""
+    import asyncio
+    from datetime import timedelta
+
+    s = setup_game(tc)
+    hub = tc.app.state.hub
+    host = Actor.host(Game.objects.get(id=s.game_id).host_id)
+    team = Actor.team(s.team_ids["Котики"])
+    question = s.question_ids[0]
+
+    async def scenario() -> list[str]:
+        await hub.handle(s.game_id, host, c.StartGame())
+        arrived = clock.now() + timedelta(seconds=29.5)
+        clock.advance(seconds=30.2)
+        await hub.handle(s.game_id, Actor.system(), c.Timeout(question_id=question))
+
+        await hub.answer_arrived(s.game_id)  # read from a socket, not processed yet
+        review = asyncio.create_task(hub.handle(s.game_id, host, c.OpenReview()))
+        await asyncio.sleep(0.2)
+        assert not review.done()  # waits for the answer instead of overtaking it
+
+        answer = c.SubmitAnswer(question, "Франко", received_at=arrived)
+        await hub.handle(s.game_id, team, answer)
+        await hub.answer_done(s.game_id)
+        await asyncio.wait_for(review, 5)
+        state = await hub.store.get(s.game_id)
+        return [g.representative for g in state.groups]
+
+    assert tc.portal.call(scenario) == ["Франко"]
+
+
+def test_the_review_does_not_wait_forever_for_a_lost_answer(
+    tc: TestClient, clock: FakeClock, monkeypatch
+) -> None:
+    """A crashed instance never reports its answer done: the review opens after the cap."""
+    import asyncio
+
+    import realtime.hub as hub_module
+
+    monkeypatch.setattr(hub_module, "REVIEW_WAITS_FOR_ANSWERS_S", 0.3)
+    s = setup_game(tc)
+    hub = tc.app.state.hub
+    host = Actor.host(Game.objects.get(id=s.game_id).host_id)
+
+    async def scenario() -> str:
+        await hub.handle(s.game_id, host, c.StartGame())
+        await hub.handle(s.game_id, host, c.CloseQuestion())
+        await hub.answer_arrived(s.game_id)  # and never done
+        await asyncio.wait_for(hub.handle(s.game_id, host, c.OpenReview()), 5)
+        state = await hub.store.get(s.game_id)
+        return state.phase.value
+
+    assert tc.portal.call(scenario) == "review"

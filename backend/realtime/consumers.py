@@ -9,6 +9,7 @@ import dataclasses
 import json
 import logging
 import time
+from collections.abc import Awaitable
 from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qsl
@@ -204,8 +205,12 @@ class GameConsumer(AsyncWebsocketConsumer):
             return error_message("invalid_message", short_validation_error(error))
 
         is_answer = envelope.type == "submit_answer" and connection.actor.role == Role.TEAM
+        in_flight = isinstance(command, c.SubmitAnswer) and is_answer
         if isinstance(command, c.SubmitAnswer):
             command = dataclasses.replace(command, received_at=received_at)
+        if in_flight:
+            # Counted only if counting worked: a Redis blip must not lose the answer.
+            in_flight = await self._safely(self.hub.answer_arrived(connection.game_id))
         started = time.perf_counter()
         try:
             await self.hub.handle(connection.game_id, connection.actor, command)
@@ -227,7 +232,18 @@ class GameConsumer(AsyncWebsocketConsumer):
             return error_message("internal_error", "Something went wrong, try again")
         finally:
             WS_COMMAND_SECONDS.labels(envelope.type).observe(time.perf_counter() - started)
+            if in_flight:  # a miss only delays a review, by at most a few seconds
+                await self._safely(self.hub.answer_done(connection.game_id))
         return None
+
+    @staticmethod
+    async def _safely(step: Awaitable[None]) -> bool:
+        try:
+            await step
+        except Exception:
+            logger.warning("Counting an answer in flight failed", exc_info=True)
+            return False
+        return True
 
     async def _count_rejection(
         self, connection: Connection, command: object, error: EngineError, received_at: datetime
