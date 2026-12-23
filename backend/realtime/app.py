@@ -136,8 +136,11 @@ def redis_client(settings: AppSettings) -> Redis:
     pool = BlockingConnectionPool.from_url(
         settings.redis_url,
         max_connections=settings.redis_max_connections,
-        timeout=10,
+        timeout=10,  # waiting for a free connection: queueing under load, not an outage
         decode_responses=True,
+        # A Redis that does not answer must fail a command, not hang it (R-02).
+        socket_timeout=settings.redis_timeout_seconds,
+        socket_connect_timeout=settings.redis_timeout_seconds,
     )
     return Redis(connection_pool=pool)
 

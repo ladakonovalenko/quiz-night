@@ -5,6 +5,7 @@ One typed object (pydantic) is the single source of truth. Django's settings mod
 so tests can start an app with other limits without touching Django's global settings.
 """
 
+import math
 from functools import lru_cache
 from typing import Literal, Self
 from urllib.parse import parse_qsl, unquote, urlsplit
@@ -67,6 +68,12 @@ class AppSettings(BaseSettings):
     # Redis connections per server process. When all are busy, a command WAITS for one
     # (up to the Redis timeout) instead of failing: a burst of answers just queues.
     redis_max_connections: int = Field(default=100, ge=2, le=10_000)
+    # R-02: how long a request or a game command may wait for Postgres (a free pooled
+    # connection, or connecting at all) and for one Redis call, before it fails with a
+    # clear error. Short, so a phone hears "try again" in ~3 s instead of hanging for 10.
+    # Only outages hit these: queueing behind the game lock under load is not limited here.
+    db_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
+    redis_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
     # Production HTTPS (config/settings/prod.py). HSTS tells browsers to use HTTPS only,
     # for this many seconds (0 = off); SSL_REDIRECT sends plain HTTP to HTTPS.
     hsts_seconds: int = Field(default=31_536_000, ge=0)
@@ -130,7 +137,7 @@ class AppSettings(BaseSettings):
         return self
 
 
-def database_config(url: str, pool_size: int = 0) -> dict[str, object]:
+def database_config(url: str, pool_size: int = 0, timeout: float = 3.0) -> dict[str, object]:
     """DATABASE_URL -> Django DATABASES["default"] (psycopg 3).
 
     "sslmode" and the asyncpg spelling "ssl" both end up as libpq's sslmode.
@@ -138,7 +145,8 @@ def database_config(url: str, pool_size: int = 0) -> dict[str, object]:
     Under ASGI every request runs in its own thread, so Django's persistent connections
     (CONN_MAX_AGE) pile up one per thread until Postgres refuses new clients. Instead:
     pool_size > 0 = psycopg's pool, at most that many connections per process, and a
-    request waits up to 10 s for a free one; 0 = a new connection per request.
+    request waits up to `timeout` seconds for a free one; 0 = a new connection per request.
+    Connecting gives up after `timeout` too (libpq connect_timeout, whole seconds).
     """
     parts = urlsplit(url)
     if parts.scheme.split("+")[0] not in {"postgres", "postgresql"}:
@@ -148,8 +156,9 @@ def database_config(url: str, pool_size: int = 0) -> dict[str, object]:
     sslmode = query.get("sslmode") or query.get("ssl")
     if sslmode:
         options["sslmode"] = sslmode
+    options["connect_timeout"] = math.ceil(timeout)
     if pool_size > 0:
-        options["pool"] = {"min_size": 1, "max_size": pool_size, "timeout": 10}
+        options["pool"] = {"min_size": 1, "max_size": pool_size, "timeout": timeout}
     return {
         "ENGINE": "django.db.backends.postgresql",
         "NAME": unquote(parts.path.lstrip("/")),

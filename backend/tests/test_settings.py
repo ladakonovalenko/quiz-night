@@ -100,16 +100,31 @@ def test_database_url_forms(url: str) -> None:
     assert config["ENGINE"] == "django.db.backends.postgresql"
     assert (config["NAME"], config["USER"], config["PASSWORD"]) == ("quiz", "u", "p@ss")
     assert (config["HOST"], config["PORT"]) == ("db.example", "6543")
-    assert config["OPTIONS"] == {"sslmode": "require"}
+    assert config["OPTIONS"] == {"sslmode": "require", "connect_timeout": 3}
 
 
 def test_database_pool_bounds_connections_per_process() -> None:
     url = "postgresql://u:p@h:5432/quiz"
     pooled = database_config(url, pool_size=7)
-    assert pooled["OPTIONS"] == {"pool": {"min_size": 1, "max_size": 7, "timeout": 10}}
+    assert pooled["OPTIONS"] == {
+        "connect_timeout": 3,
+        "pool": {"min_size": 1, "max_size": 7, "timeout": 3.0},
+    }
     assert pooled["CONN_MAX_AGE"] == 0  # Django refuses persistent connections with a pool
     plain = database_config(url)
-    assert plain["OPTIONS"] == {} and plain["CONN_MAX_AGE"] == 0
+    assert plain["OPTIONS"] == {"connect_timeout": 3} and plain["CONN_MAX_AGE"] == 0
+
+
+def test_database_waits_are_short_so_errors_come_fast() -> None:
+    """R-02: with Postgres down a command fails after ~3 s, not 10 (pool) or forever
+    (a connection attempt to a host that does not answer)."""
+    config = database_config("postgresql://u:p@h/quiz", pool_size=5, timeout=2.5)
+    assert config["OPTIONS"] == {
+        "connect_timeout": 3,  # libpq takes whole seconds: rounded up
+        "pool": {"min_size": 1, "max_size": 5, "timeout": 2.5},
+    }
+    assert AppSettings().db_timeout_seconds == 3.0
+    assert AppSettings().redis_timeout_seconds == 3.0
 
 
 def test_database_url_must_be_postgres() -> None:

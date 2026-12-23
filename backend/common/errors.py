@@ -5,11 +5,17 @@ errors are 422 `validation_error` with `fields: [{field, message}]`; the submitt
 values are never echoed (one of them may be a password). Same as the FastAPI version.
 """
 
+import logging
 from typing import Any
 
+import django.db
+import psycopg
+import redis.exceptions
 from django.http import Http404, HttpRequest, JsonResponse
 from rest_framework import exceptions, status
 from rest_framework.response import Response
+
+logger = logging.getLogger(__name__)
 
 
 class AppError(exceptions.APIException):
@@ -68,6 +74,18 @@ def validation_response(fields: list[dict[str, str]]) -> Response:
     )
 
 
+# "Storage did not answer" rather than "a bug": Postgres (connecting, the pool, a dropped
+# connection) and Redis (connecting, a timeout). psycopg's PoolTimeout is an
+# OperationalError of psycopg; Django wraps most of them in its own OperationalError.
+STORAGE_UNAVAILABLE: tuple[type[BaseException], ...] = (
+    django.db.OperationalError,
+    django.db.InterfaceError,
+    psycopg.OperationalError,
+    redis.exceptions.ConnectionError,
+    redis.exceptions.TimeoutError,
+)
+
+
 def exception_handler(exc: Exception, context: dict[str, Any]) -> Response | None:
     """DRF EXCEPTION_HANDLER: every error in the {"error": ...} shape."""
     if isinstance(exc, AppError):
@@ -97,6 +115,14 @@ def exception_handler(exc: Exception, context: dict[str, Any]) -> Response | Non
         )
     if isinstance(exc, Http404):
         return Response(_body("not_found", "Not found"), status=status.HTTP_404_NOT_FOUND)
+    if isinstance(exc, STORAGE_UNAVAILABLE):
+        # R-02: Postgres or Redis did not answer in time. Not a bug: say so, and when.
+        logger.warning("Storage unavailable: %r", exc)
+        return Response(
+            _body("service_unavailable", "Storage is not answering, try again shortly"),
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            headers={"Retry-After": "3"},
+        )
     if isinstance(exc, exceptions.APIException):
         code = exc.default_code if isinstance(exc.default_code, str) else "error"
         return Response(_body(code, str(exc.detail)), status=exc.status_code)

@@ -14,6 +14,9 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qsl
 
+import django.db
+import psycopg
+import redis.exceptions
 from asgiref.sync import sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from pydantic import ValidationError
@@ -39,10 +42,22 @@ from realtime.protocol import (
     short_validation_error,
 )
 from realtime.rate_limit import TokenBucket
+from realtime.redis_store import LockTimeout
 from realtime.state_loader import GameStateLost
 from realtime.ws_auth import CloseCode, WsAuthError
 
 logger = logging.getLogger(__name__)
+
+# Errors that mean "storage did not answer", not "a bug": Postgres (connecting, the pool,
+# a dropped connection) and Redis (connecting, a timeout, the game lock).
+UNAVAILABLE: tuple[type[BaseException], ...] = (
+    redis.exceptions.ConnectionError,
+    redis.exceptions.TimeoutError,
+    psycopg.OperationalError,  # includes psycopg_pool.PoolTimeout
+    django.db.OperationalError,
+    django.db.InterfaceError,
+    LockTimeout,
+)
 
 
 def _header(scope: dict[str, Any], name: bytes) -> str | None:
@@ -227,6 +242,18 @@ class GameConsumer(AsyncWebsocketConsumer):
             return error_message(error.code.value, error.message)
         except GameStateLost as error:
             return error_message("game_state_lost", str(error))
+        except UNAVAILABLE as error:
+            # Postgres or Redis did not answer in time (R-02): say so, so the phone can
+            # retry, instead of a generic error after a long wait.
+            logger.warning(
+                "Storage unavailable for %s in game %s: %r",
+                envelope.type,
+                connection.game_id,
+                error,
+            )
+            return error_message(
+                "service_unavailable", "The game cannot reach its storage, try again"
+            )
         except Exception:
             logger.exception("Failed to handle %s in game %s", envelope.type, connection.game_id)
             return error_message("internal_error", "Something went wrong, try again")
