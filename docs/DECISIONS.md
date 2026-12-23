@@ -567,3 +567,9 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Not checked here (no Docker in this environment).** The image builds, `docker compose config` and `nginx -t` in the real nginx 1.27 image — the new CI workflow `ops.yml` does exactly these. A real VPS, DNS and Let's Encrypt — the user's part (docs/DEPLOY_VPS.md).
 
 **Alternatives.** Kubernetes / Swarm (far more than one server needs); Caddy instead of nginx + certbot (automatic HTTPS, fewer moving parts — but the brief names nginx and certbot); Render as before (still works: `start.sh` keeps `RUN_MIGRATIONS`, and `/ready` is a better health check path there).
+
+## D-54 · FastAPI code removed, `backend_dj` renamed to `backend`
+
+**Chosen.** After every item of `docs/FEATURE_INVENTORY.md` was linked to the tests that prove it on Django (`backend/tests/test_inventory.py` fails if a linked test disappears), the FastAPI backend and its CI workflow were deleted; the code stays in the tag `fastapi-final`. `backend_dj` became `backend`, so paths look as before (`backend/Dockerfile`, Render's Root Directory `backend` keeps working). `docker-compose.yml` now starts Django + Celery by default. The old learning notes stay as history, with a pointer to the new guide. Older DECISIONS and PR notes keep the name `backend_dj`: they describe the past.
+
+**Parity — where it is partial.** Routes `/`, `/host/register`, `/host` and the quiz editor have no automated browser test (checked by hand in stage 6); the lion's poses are checked only visually; `scripts/load_test.py` is unchanged and now sits next to Locust; the GitHub workflows have not run on GitHub yet.
