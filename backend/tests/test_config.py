@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from app.config import Settings
+from common.app_settings import AppSettings as Settings
 
 
 def test_dev_allows_default_secret() -> None:
@@ -14,7 +14,7 @@ def test_dev_allows_default_secret() -> None:
 
 def test_prod_rejects_default_secret() -> None:
     with pytest.raises(ValidationError, match="JWT_SECRET must be set"):
-        Settings(_env_file=None, app_env="prod")
+        Settings(_env_file=None, app_env="prod", django_secret_key="d" * 40)
 
 
 def test_prod_rejects_short_secret() -> None:
@@ -23,25 +23,14 @@ def test_prod_rejects_short_secret() -> None:
 
 
 def test_prod_accepts_long_secret() -> None:
-    settings = Settings(_env_file=None, app_env="prod", jwt_secret="x" * 32)
+    settings = Settings(
+        _env_file=None, app_env="prod", jwt_secret="x" * 32, django_secret_key="y" * 32
+    )
 
     assert settings.app_env == "prod"
 
 
-@pytest.mark.parametrize(
-    ("given", "expected"),
-    [
-        ("postgres://u:p@db:5432/quiz", "postgresql+asyncpg://u:p@db:5432/quiz"),
-        ("postgresql://u:p@db:5432/quiz", "postgresql+asyncpg://u:p@db:5432/quiz"),
-        ("postgresql+asyncpg://u:p@db/quiz", "postgresql+asyncpg://u:p@db/quiz"),
-        (
-            "postgresql://u:p@db/quiz?sslmode=require",
-            "postgresql+asyncpg://u:p@db/quiz?ssl=require",
-        ),
-    ],
-)
-def test_database_url_from_hosting_is_adapted_for_asyncpg(given: str, expected: str) -> None:
-    assert Settings(_env_file=None, database_url=given).database_url == expected
+# Database URL forms (postgres://, postgresql://, +asyncpg): tests/test_settings.py
 
 
 def test_several_frontend_origins() -> None:

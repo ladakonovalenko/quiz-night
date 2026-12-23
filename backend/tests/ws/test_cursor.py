@@ -9,11 +9,11 @@ and not the version (connected clients filter messages by version).
 import dataclasses
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 
-from app.config import Settings
-from app.engine.clock import FakeClock
-from app.engine.state import GameState
+from common.app_settings import AppSettings as Settings
+from games.engine.clock import FakeClock
+from games.engine.state import GameState
 from tests.ws.conftest import ManualSleeper
 from tests.ws.helpers import (
     Setup,
@@ -164,13 +164,12 @@ def test_a_stale_writer_is_rejected_and_its_answers_rolled_back(
 ) -> None:
     """Fencing: if two instances ever ran the same command at once (a lock lost during
     a long pause), the second one to commit must change nothing."""
-    import asyncio
+    from django.db import transaction
 
-    from app.db import create_engine, create_sessionmaker
-    from app.engine import commands as c
-    from app.engine.commands import Actor
-    from app.engine.engine import apply
-    from app.realtime.persistence import StaleGameState, persist_changes
+    from games.engine import commands as c
+    from games.engine.commands import Actor
+    from games.engine.engine import apply
+    from realtime.persistence import StaleGameState, persist_changes
 
     s = setup_game(tc)
     with tc.websocket_connect(host_url(s)) as host:
@@ -188,18 +187,13 @@ def test_a_stale_writer_is_rejected_and_its_answers_rolled_back(
     first, second = answer("Котики", "Франко"), answer("Сови", "Шевченко")
     assert first.version == second.version == base.version + 1  # both from the same base
 
-    async def write(new: GameState) -> None:
-        engine = create_engine(settings.database_url, null_pool=True)
-        try:
-            async with create_sessionmaker(engine)() as session:
-                await persist_changes(session, base, new, now)
-                await session.commit()
-        finally:
-            await engine.dispose()
+    def write(new: GameState) -> None:
+        with transaction.atomic():
+            persist_changes(base, new, now)  # type: ignore[arg-type]
 
-    asyncio.run(write(first))
+    write(first)
     with pytest.raises(StaleGameState):
-        asyncio.run(write(second))
+        write(second)
 
     stored = load_state_from_db(settings, s.game_id)
     assert stored.version == first.version
@@ -210,19 +204,10 @@ def test_a_stale_writer_is_rejected_and_its_answers_rolled_back(
 def test_phase_check_constraint_lists_every_engine_phase() -> None:
     """A new Phase in the engine without updating the constraint would make every
     cursor write of that phase fail in Postgres."""
-    import re
+    from games.engine.state import Phase
+    from games.models import PHASES
 
-    from sqlalchemy import CheckConstraint
-
-    from app.engine.state import Phase
-    from app.models import Game
-
-    sql = next(
-        str(c.sqltext)
-        for c in Game.__table__.constraints
-        if isinstance(c, CheckConstraint) and "phase IN" in str(c.sqltext)
-    )
-    assert set(re.findall(r"'([a-z_]+)'", sql)) == {p.value for p in Phase}
+    assert set(PHASES) == {p.value for p in Phase}
 
 
 @pytest.mark.parametrize("backend", ["memory"], indirect=True)

@@ -7,12 +7,12 @@ import copy
 
 import pytest
 
-from app.engine import commands as c
-from app.engine.commands import Actor
-from app.engine.engine import apply
-from app.engine.errors import EngineError, ErrorCode
-from app.engine.state import Phase, Role
-from app.engine.transitions import RULES, is_allowed
+from games.engine import commands as c
+from games.engine.commands import Actor
+from games.engine.engine import apply
+from games.engine.errors import EngineError, ErrorCode
+from games.engine.state import Phase, Role
+from games.engine.transitions import RULES, is_allowed
 from tests.engine.helpers import HOST_ID, OTHER_HOST_ID, TEAM_A, TEAM_C, Game
 
 ACTORS = {

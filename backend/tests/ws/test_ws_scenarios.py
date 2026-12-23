@@ -2,12 +2,12 @@
 deadline and timer, late teams, protocol errors, rate limits."""
 
 import pytest
-from fastapi.testclient import TestClient
+from starlette.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.config import Settings
-from app.engine.clock import FakeClock
-from app.realtime.ws_auth import CloseCode
+from common.app_settings import AppSettings as Settings
+from games.engine.clock import FakeClock
+from realtime.ws_auth import CloseCode
 from tests.ws.conftest import ManualSleeper
 from tests.ws.helpers import (
     host_url,

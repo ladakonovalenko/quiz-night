@@ -2,10 +2,10 @@
 
 import pytest
 
-from app.engine import commands as c
-from app.engine.commands import Actor
-from app.engine.errors import EngineError, ErrorCode
-from app.engine.state import Phase
+from games.engine import commands as c
+from games.engine.commands import Actor
+from games.engine.errors import EngineError, ErrorCode
+from games.engine.state import Phase
 from tests.engine.helpers import SYSTEM, TEAM_A, TEAM_B, Game, question
 
 # ---------- the deadline ----------

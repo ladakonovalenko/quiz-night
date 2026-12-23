@@ -1,12 +1,7 @@
-from datetime import UTC, datetime, timedelta
-
 from httpx import AsyncClient
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings
-from app.models import Host
-from app.security import create_access_token
+from accounts.models import Host
+from tests.conftest import make_token, orm
 from tests.factories import DEFAULT_PASSWORD, error_code, register_host
 
 
@@ -24,10 +19,10 @@ async def test_register_returns_token_and_host(client: AsyncClient) -> None:
     assert body["host"]["display_name"] == "Лада"
 
 
-async def test_password_is_stored_as_bcrypt_hash(client: AsyncClient, db: AsyncSession) -> None:
+async def test_password_is_stored_as_bcrypt_hash(client: AsyncClient) -> None:
     await register_host(client, "hash@example.com")
 
-    stored = await db.scalar(select(Host.password_hash))
+    stored = await orm(lambda: Host.objects.values_list("password", flat=True).first())
 
     assert stored is not None
     assert stored != DEFAULT_PASSWORD
@@ -123,11 +118,8 @@ async def test_me_with_garbage_token(client: AsyncClient) -> None:
     assert error_code(response) == "invalid_token"
 
 
-async def test_me_with_expired_token(
-    client: AsyncClient, settings: Settings, host_headers: dict
-) -> None:
-    long_ago = datetime.now(UTC) - timedelta(days=30)
-    token = create_access_token(1, settings, now=long_ago)
+async def test_me_with_expired_token(client: AsyncClient, host_headers: dict) -> None:
+    token = make_token(1, lifetime_minutes=-60)
 
     response = await client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
 
@@ -135,8 +127,8 @@ async def test_me_with_expired_token(
     assert error_code(response) == "invalid_token"
 
 
-async def test_me_with_token_of_deleted_host(client: AsyncClient, settings: Settings) -> None:
-    token = create_access_token(999_999, settings)
+async def test_me_with_token_of_deleted_host(client: AsyncClient) -> None:
+    token = make_token(999_999)
 
     response = await client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
 

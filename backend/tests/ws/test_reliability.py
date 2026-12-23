@@ -5,10 +5,10 @@ each with its own sockets, timers and Redis subscription - like two containers o
 """
 
 import pytest
-from fastapi.testclient import TestClient
 from redis import Redis as SyncRedis
+from starlette.testclient import TestClient
 
-from app.engine.clock import FakeClock
+from games.engine.clock import FakeClock
 from tests.conftest import TEST_REDIS_URL
 from tests.ws.conftest import ManualSleeper
 from tests.ws.helpers import (

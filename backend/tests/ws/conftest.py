@@ -1,6 +1,6 @@
 """Fixtures for WebSocket integration tests.
 
-These tests are synchronous: Starlette's TestClient runs the app in a background
+These tests are synchronous: Starlette's TestClient runs the app (Django + Channels) in a background
 thread with its own event loop, and the test talks to it like a browser would.
 Time is fully controlled: FakeClock for "now", ManualSleeper for the question timer.
 """
@@ -11,15 +11,12 @@ from collections import Counter
 from collections.abc import Iterator
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-from sqlalchemy import text
+from starlette.testclient import TestClient
 
-from app.config import Settings
-from app.db import create_engine
-from app.engine.clock import FakeClock
-from app.main import create_app
-from tests.conftest import ALL_TABLES, TEST_REDIS_URL
+from common.app_settings import AppSettings
+from games.engine.clock import FakeClock
+from realtime.app import QuizApp, create_app
+from tests.conftest import TEST_REDIS_URL
 
 
 class ManualSleeper:
@@ -60,11 +57,11 @@ class ManualSleeper:
             time.sleep(0.005)  # the test thread waits for the app's thread
 
 
-async def _truncate(database_url: str) -> None:
-    engine = create_engine(database_url, null_pool=True)
-    async with engine.begin() as connection:
-        await connection.execute(text(f"TRUNCATE {', '.join(ALL_TABLES)} RESTART IDENTITY CASCADE"))
-    await engine.dispose()
+@pytest.fixture
+def settings(settings_obj: AppSettings) -> AppSettings:
+    """In WebSocket tests `settings` is the app settings object (as in the FastAPI tests);
+    it shadows pytest-django's `settings` fixture, which these tests do not use."""
+    return settings_obj
 
 
 @pytest.fixture
@@ -87,15 +84,18 @@ def backend(request: pytest.FixtureRequest) -> dict[str, str]:
 
 
 @pytest.fixture
-def make_ws_app(settings: Settings, clock: FakeClock, sleeper: ManualSleeper, backend):
+def make_ws_app(
+    settings: AppSettings, clock: FakeClock, sleeper: ManualSleeper, backend, transactional_db
+):
     """Builds an app; tests may override settings (e.g. lower rate limits).
 
     Apps built by one test share the database, the clock and (for Redis) the key prefix:
     two apps = two server instances of the same deployment.
     """
-    asyncio.run(_truncate(settings.database_url))
+    # transactional_db: the apps run their database code in other threads, so test data
+    # is committed for real, and pytest-django empties the tables after the test.
 
-    def factory(**overrides) -> FastAPI:
+    def factory(**overrides) -> QuizApp:
         merged = settings.model_copy(update={**backend, **overrides})
         return create_app(merged, clock=clock, sleeper=sleeper.sleep)
 

@@ -1,93 +1,38 @@
-"""Shared pytest fixtures.
+"""Shared fixtures.
 
-Tests run against a real PostgreSQL database (default: quiz_test on localhost).
-The schema is created once per test session by running the Alembic migrations,
-and every test starts from empty tables.
+pytest-django creates a separate test database (test_<name>) and runs the Django
+migrations once per session; the real database is never touched. Tests that talk to
+the app over HTTP or WebSocket use `transactional_db`: the app runs its database code
+in other threads, so the test data must be committed, and tables are emptied afterwards.
 """
 
-import asyncio
 import os
 import uuid
-from collections.abc import AsyncIterator, Iterator
-from pathlib import Path
-from typing import NoReturn
+from collections.abc import AsyncIterator, Callable, Iterator
+from typing import Any, NoReturn
 
-import asyncpg
 import pytest
-from alembic import command
-from alembic.config import Config
-from fastapi import FastAPI
+from asgiref.sync import sync_to_async
+from django.db import connection
 from httpx import ASGITransport, AsyncClient
 from redis import Redis as SyncRedis
-from sqlalchemy import text
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings
-from app.main import create_app
+from common.app_settings import AppSettings
+from realtime.app import QuizApp, create_app
 
 TEST_FRONTEND_ORIGIN = "http://localhost:5173"
-TEST_DATABASE_URL = os.environ.get(
-    "TEST_DATABASE_URL", "postgresql+asyncpg://quiz:quiz@localhost:5432/quiz_test"
-)
-# Database 15: far from the default 0 that a dev server uses.
-TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
-BACKEND_DIR = Path(__file__).resolve().parents[1]
-
-# Children first is not required with CASCADE, but the list documents every table.
-ALL_TABLES = ["answers", "teams", "games", "questions", "rounds", "quizzes", "hosts"]
-
-
-async def _create_database_if_missing(url: str) -> None:
-    parsed = make_url(url)
-    # Connect to the default "postgres" database to be able to create ours.
-    connection = await asyncpg.connect(
-        user=parsed.username,
-        password=parsed.password,
-        host=parsed.host,
-        port=parsed.port or 5432,
-        database="postgres",
-    )
-    try:
-        exists = await connection.fetchval(
-            "SELECT 1 FROM pg_database WHERE datname = $1", parsed.database
-        )
-        if not exists:
-            await connection.execute(f'CREATE DATABASE "{parsed.database}"')
-    finally:
-        await connection.close()
-
-
-@pytest.fixture(scope="session")
-def migrated_database() -> Iterator[str]:
-    """Creates the test database and runs all migrations down and up once per session."""
-    database_name = make_url(TEST_DATABASE_URL).database or ""
-    # Safety net: tests TRUNCATE tables, never let them touch a real database.
-    if not database_name.endswith("_test"):
-        pytest.exit(f"Refusing to run tests on '{database_name}': name must end with '_test'")
-
-    asyncio.run(_create_database_if_missing(TEST_DATABASE_URL))
-
-    config = Config(str(BACKEND_DIR / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_DIR / "alembic"))
-    config.set_main_option("sqlalchemy.url", TEST_DATABASE_URL)
-    # Downgrade first: proves downgrade() works and gives a clean schema.
-    command.downgrade(config, "base")
-    command.upgrade(config, "head")
-    yield TEST_DATABASE_URL
+TEST_JWT_SECRET = "test-secret-test-secret-test-secret"  # also in config/settings/test.py
 
 
 @pytest.fixture
-def settings(migrated_database: str) -> Settings:
+def settings_obj() -> AppSettings:
     # Explicit values so tests never depend on a developer's local .env.
-    return Settings(
-        _env_file=None,
+    return AppSettings(
+        _env_file=None,  # type: ignore[call-arg]
         app_env="test",
-        database_url=migrated_database,
         frontend_origin=TEST_FRONTEND_ORIGIN,
-        jwt_secret="test-secret-test-secret-test-secret",
-        bcrypt_rounds=4,  # the minimum: hashing stays fast in tests
-        database_null_pool=True,  # WebSocket TestClient runs the app in another event loop
+        jwt_secret=TEST_JWT_SECRET,
+        bcrypt_rounds=4,
         # Limits are tested in their own tests; elsewhere they must not get in the way.
         ws_messages_per_second=1000,
         rest_join_per_minute=10_000,
@@ -98,27 +43,27 @@ def settings(migrated_database: str) -> Settings:
 
 
 @pytest.fixture
-async def app(settings: Settings) -> AsyncIterator[FastAPI]:
-    application = create_app(settings)
-    async with application.state.engine.begin() as connection:
-        await connection.execute(text(f"TRUNCATE {', '.join(ALL_TABLES)} RESTART IDENTITY CASCADE"))
-    yield application
-    await application.state.engine.dispose()
+def app(settings_obj: AppSettings, transactional_db: None) -> QuizApp:
+    return create_app(settings_obj)
 
 
 @pytest.fixture
-async def client(app: FastAPI) -> AsyncIterator[AsyncClient]:
+async def client(app: QuizApp) -> AsyncIterator[AsyncClient]:
     # ASGITransport calls the app in-process: no real server or port needed.
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
 
 
-@pytest.fixture
-async def db(app: FastAPI) -> AsyncIterator[AsyncSession]:
-    """Direct DB access for checks the API does not expose (e.g. stored hashes)."""
-    async with app.state.sessionmaker() as session:
-        yield session
+async def orm[T](fn: Callable[[], T]) -> T:
+    """Runs a piece of Django ORM code from an async test (the ORM is synchronous)."""
+
+    def run() -> T:
+        try:
+            return fn()
+        finally:
+            connection.close()  # the worker thread's own connection
+
+    return await sync_to_async(run, thread_sensitive=False)()
 
 
 @pytest.fixture
@@ -135,11 +80,29 @@ async def other_host_headers(client: AsyncClient) -> dict[str, str]:
     return await register_host(client, "stranger@example.com")
 
 
+def make_token(host_id: int, *, lifetime_minutes: int = 60, token_type: str = "host") -> str:
+    """A host JWT signed like the app signs it (for expired / foreign-host cases)."""
+    from datetime import timedelta
+
+    from accounts.tokens import HostAccessToken
+
+    token = HostAccessToken()
+    token["sub"] = str(host_id)
+    token["type"] = token_type
+    token.set_exp(lifetime=timedelta(minutes=lifetime_minutes))
+    return str(token)
+
+
+def any_value(_: Any) -> bool:
+    return True
+
+
 # ---------- Redis ----------
+
+TEST_REDIS_URL = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 
 
 def redis_available() -> bool:
-    # A sync client: this runs both from sync and from async fixtures (no asyncio.run here).
     client = SyncRedis.from_url(TEST_REDIS_URL, socket_connect_timeout=1)
     try:
         return bool(client.ping())
@@ -174,9 +137,8 @@ def redis_prefix() -> Iterator[str]:
         redis_missing(required=os.environ.get("REQUIRE_REDIS") == "1")
     prefix = f"test-{uuid.uuid4().hex[:12]}"
     yield prefix
-
     client = SyncRedis.from_url(TEST_REDIS_URL)
-    keys = list(client.scan_iter(f"{prefix}:*"))
+    keys = list(client.scan_iter(f"{prefix}*"))
     if keys:
         client.delete(*keys)
     client.close()

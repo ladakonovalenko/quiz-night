@@ -1,10 +1,11 @@
 name: Backend
 
+# Every push and every pull request: a PR cannot be merged with red checks
+# (turn on branch protection for main on GitHub, see docs/LEARNING_GUIDE.md, section 13).
 on:
   push:
   pull_request:
 
-# Cancel an older run of the same branch when a new commit arrives.
 concurrency:
   group: backend-${{ github.ref }}
   cancel-in-progress: true
@@ -16,18 +17,17 @@ jobs:
       run:
         working-directory: backend
 
-    # Real Postgres and Redis for tests (used from stage 2 on).
     services:
       postgres:
         image: postgres:16-alpine
         env:
           POSTGRES_USER: quiz
           POSTGRES_PASSWORD: quiz
-          POSTGRES_DB: quiz_test
+          POSTGRES_DB: quiz
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U quiz -d quiz_test"
+          --health-cmd "pg_isready -U quiz -d quiz"
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
@@ -43,13 +43,12 @@ jobs:
 
     env:
       APP_ENV: test
-      DATABASE_URL: postgresql+asyncpg://quiz:quiz@localhost:5432/quiz_test
-      TEST_DATABASE_URL: postgresql+asyncpg://quiz:quiz@localhost:5432/quiz_test
+      # pytest-django creates and drops its own test_quiz database next to this one.
+      DATABASE_URL: postgresql://quiz:quiz@localhost:5432/quiz
       REDIS_URL: redis://localhost:6379/0
       TEST_REDIS_URL: redis://localhost:6379/15
       JWT_SECRET: ci-only-secret-not-used-anywhere-else
       FRONTEND_ORIGIN: http://localhost:5173
-      # Fail (not skip) Redis tests if the Redis service is missing.
       REQUIRE_REDIS: "1"
 
     steps:
@@ -64,13 +63,18 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      - name: Lint (ruff)
+      - name: Lint and format (ruff), also scripts/ and loadtest/
         run: |
-          ruff check . ../scripts
-          ruff format --check . ../scripts
+          ruff check . && ruff check --config pyproject.toml ../scripts ../loadtest
+          ruff format --check . && ruff format --check --config pyproject.toml ../scripts ../loadtest
 
       - name: Types (mypy)
-        run: mypy app ../scripts
+        run: mypy
+
+      - name: Migrations are up to date
+        run: python manage.py makemigrations --check --dry-run
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.test
 
       - name: Tests (pytest + coverage, fails below 95 %)
-        run: pytest --cov=app
+        run: pytest --cov

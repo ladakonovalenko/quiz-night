@@ -10,8 +10,8 @@ import random
 
 import pytest
 
-from app.engine.grouping import AnswerInput, group_answers, similarity, stem_word
-from app.engine.normalize import normalize_answer
+from games.engine.grouping import AnswerInput, group_answers, similarity, stem_word
+from games.engine.normalize import normalize_answer
 
 
 def inputs(*texts: str) -> list[AnswerInput]:

@@ -1,60 +1,60 @@
 [project]
 name = "quiz-night-backend"
-version = "0.1.0"
+version = "0.2.0"
 requires-python = ">=3.12"
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["*/migrations/*"]
 
 [tool.ruff.lint]
-select = [
-    "E",     # pycodestyle errors
-    "F",     # pyflakes
-    "W",     # pycodestyle warnings
-    "I",     # import sorting
-    "B",     # bugbear: likely bugs
-    "UP",    # modern Python syntax
-    "ASYNC", # async pitfalls (blocking calls in async code)
-    "SIM",   # simplifications
-]
+select = ["E", "F", "W", "I", "B", "UP", "ASYNC", "SIM", "DJ"]
 
 [tool.ruff.lint.isort]
-# The local "alembic/" folder makes ruff think alembic is our own package.
-known-third-party = ["alembic"]
+known-first-party = ["accounts", "common", "config", "games", "quizzes", "realtime", "tests"]
+
+# `ruff format` is a Black-compatible formatter (see docs/DECISIONS.md, D-20).
 
 [tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
 testpaths = ["tests"]
-# Every `async def test_*` runs in an event loop without an explicit marker.
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-ra"
-# A hung WebSocket test fails after 30 s instead of blocking CI forever.
 timeout = 30
-filterwarnings = [
-    # Starlette suggests "httpx2" for its TestClient; the project spec pins httpx.
-    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
-]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
 
-# Coverage: `pytest --cov=app` (CI runs it; a plain `pytest` stays fast).
-# Name the package explicitly: a bare `--cov` reported 99 % on a partial run.
 [tool.coverage.run]
-source = ["app"]
+source = ["accounts", "common", "config", "games", "quizzes", "realtime"]
+# Environment-specific settings modules are imported only in their environment.
+omit = [
+    "*/migrations/*",
+    "config/asgi.py",
+    "config/settings/dev.py",
+    "config/settings/prod.py",
+    "manage.py",
+]
 branch = true
-# Async SQLAlchemy runs DB code inside greenlets. Without "greenlet" coverage loses
-# track after each `await` and reports ~91 % instead of the real ~98 %.
-concurrency = ["greenlet", "thread"]
+concurrency = ["thread"]
 
 [tool.coverage.report]
 fail_under = 95
 show_missing = true
 skip_covered = true
 
-# Type checking: `mypy app ../scripts` (CI runs it). Not "strict" yet: it checks every
-# function, including those without annotations, and flags `type: ignore` comments
-# that are no longer needed.
 [tool.mypy]
 python_version = "3.12"
 check_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main", "pydantic.mypy"]
+# Tests are not type-checked (like the FastAPI version): `mypy` checks the apps.
+files = ["accounts", "common", "config", "games", "quizzes", "realtime"]
+
+[tool.django-stubs]
+django_settings_module = "config.settings.test"
+
+[[tool.mypy.overrides]]
+module = ["channels.*", "channels_redis.*", "rapidfuzz.*", "celery.*"]
+ignore_missing_imports = true

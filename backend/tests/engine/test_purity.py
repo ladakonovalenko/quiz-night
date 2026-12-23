@@ -1,19 +1,23 @@
-"""The engine must stay pure: no web framework, database, Redis, network or real clock.
+"""The engine must stay pure: no web framework (Django), database, Redis, network or real clock.
 
 This test reads the engine's source code and checks every import statement.
-If someone adds `import time` or `from sqlalchemy import ...` to app/engine,
+If someone adds `import time` or `from django.db import ...` to games/engine,
 the test fails and explains why.
 """
 
 import ast
 from pathlib import Path
 
-ENGINE_DIR = Path(__file__).resolve().parents[2] / "app" / "engine"
+ENGINE_DIR = Path(__file__).resolve().parents[2] / "games" / "engine"
 
 FORBIDDEN_MODULES = {
+    "django",
+    "rest_framework",
+    "channels",
     "fastapi",
     "starlette",
     "sqlalchemy",
+    "psycopg",
     "asyncpg",
     "redis",
     "httpx",
@@ -23,7 +27,15 @@ FORBIDDEN_MODULES = {
     "random",  # randomness would make the engine non-deterministic
     "os",
 }
-FORBIDDEN_APP_MODULES = {"app.db", "app.models", "app.api", "app.services", "app.deps"}
+# Our own Django apps: the engine must not know about models, views or the realtime layer.
+FORBIDDEN_APP_MODULES = {
+    "accounts",
+    "quizzes",
+    "games.models",
+    "games.views",
+    "games.services",
+    "realtime",
+}
 
 
 def imported_modules(path: Path) -> set[str]:

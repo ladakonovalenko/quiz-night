@@ -15,7 +15,7 @@ name: quiz-night
 
 x-backend: &backend
   build:
-    context: ./backend_dj
+    context: ./backend
   image: quiz-night-backend:${IMAGE_TAG:-latest}
   restart: unless-stopped
   env_file: .env
