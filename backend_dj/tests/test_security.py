@@ -33,7 +33,7 @@ def test_verify_rejects_password_longer_than_bcrypt_limit_and_foreign_hashes() -
 def test_access_token_has_the_old_claims() -> None:
     claims = jwt.decode(make_token(42), TEST_JWT_SECRET, algorithms=["HS256"])
     assert claims["sub"] == "42" and claims["type"] == "host"
-    assert {"exp", "iat", "jti"} <= set(claims)
+    assert set(claims) == {"sub", "type", "iat", "exp"}
     assert HostAccessToken(make_token(42))["sub"] == "42"
 
 

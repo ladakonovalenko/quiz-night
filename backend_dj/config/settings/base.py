@@ -107,6 +107,9 @@ SIMPLE_JWT = {
     "AUTH_HEADER_TYPES": ("Bearer",),
     "UPDATE_LAST_LOGIN": False,
     "CHECK_REVOKE_TOKEN": False,
+    # No "jti": tokens stay exactly as the FastAPI version issued them, so a host logged
+    # in on the old server stays logged in (we use no token blacklist).
+    "JTI_CLAIM": None,
 }
 
 CHANNEL_LAYERS = {"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}

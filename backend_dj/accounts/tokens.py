@@ -1,7 +1,7 @@
 """Host JWTs via djangorestframework-simplejwt.
 
 Same claims as the FastAPI version: {"sub": "<host id>", "type": "host", "iat", "exp"}
-(+ "jti", added by simplejwt). HS256 with JWT_SECRET; the algorithm list is fixed in
+(no "jti"). HS256 with JWT_SECRET; the algorithm list is fixed in
 the settings, a token never chooses its own algorithm.
 """
 
