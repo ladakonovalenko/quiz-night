@@ -1,0 +1,80 @@
+name: Backend (Django)
+
+# Every push and every pull request: a PR cannot be merged with red checks
+# (turn on branch protection for main on GitHub, see docs/prs/01-django-skeleton.md).
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: backend-django-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend_dj
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: quiz
+          POSTGRES_PASSWORD: quiz
+          POSTGRES_DB: quiz
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U quiz -d quiz"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      APP_ENV: test
+      # pytest-django creates and drops its own test_quiz database next to this one.
+      DATABASE_URL: postgresql://quiz:quiz@localhost:5432/quiz
+      REDIS_URL: redis://localhost:6379/0
+      TEST_REDIS_URL: redis://localhost:6379/15
+      JWT_SECRET: ci-only-secret-not-used-anywhere-else
+      FRONTEND_ORIGIN: http://localhost:5173
+      REQUIRE_REDIS: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend_dj/requirements*.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint and format (ruff)
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Types (mypy)
+        run: mypy
+
+      - name: Migrations are up to date
+        run: python manage.py makemigrations --check --dry-run
+        env:
+          DJANGO_SETTINGS_MODULE: config.settings.test
+
+      - name: Tests (pytest + coverage, fails below 95 %)
+        run: pytest --cov

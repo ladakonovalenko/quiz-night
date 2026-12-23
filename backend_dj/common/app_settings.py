@@ -1,0 +1,118 @@
+"""Quiz Night settings from environment variables and .env files.
+
+One typed object (pydantic) is the single source of truth. Django's settings module
+(config/settings/base.py) is built from it, and the realtime layer receives it directly,
+so tests can start an app with other limits without touching Django's global settings.
+"""
+
+from functools import lru_cache
+from typing import Literal, Self
+from urllib.parse import parse_qsl, unquote, urlsplit
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "change-me-in-production"
+DEFAULT_DJANGO_SECRET = "dev-only-django-secret-key-change-me"
+MIN_PROD_SECRET_LENGTH = 32
+
+
+class AppSettings(BaseSettings):
+    # Later files win: backend_dj/.env overrides the repo-root .env.
+    model_config = SettingsConfigDict(
+        env_file=("../.env", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    app_name: str = "Quiz Night API"
+    app_env: Literal["dev", "test", "prod"] = "dev"
+
+    # Any of postgres:// postgresql:// postgresql+asyncpg:// (the old FastAPI form).
+    database_url: str = "postgresql://quiz:quiz@localhost:5432/quiz"
+    redis_url: str = "redis://localhost:6379/0"
+    # All Redis keys start with this, so several apps (or tests) can share one Redis.
+    redis_prefix: str = "quiz"
+    # "memory" for a single instance, "redis" for several instances.
+    state_store: Literal["memory", "redis"] = "memory"
+
+    django_secret_key: str = DEFAULT_DJANGO_SECRET
+    # Host names Django answers to, comma separated. "*" is fine behind a proxy that
+    # checks the host itself (Render, nginx with server_name).
+    allowed_hosts: str = "*"
+
+    jwt_secret: str = DEFAULT_JWT_SECRET
+    jwt_algorithm: str = "HS256"
+    jwt_expires_minutes: int = 720
+    # Cost factor: 12 is a sane production default; tests lower it for speed.
+    bcrypt_rounds: int = Field(default=12, ge=4, le=16)
+
+    # Origins allowed by CORS and WebSocket Origin checks, comma separated.
+    frontend_origin: str = "http://localhost:5173"
+
+    # Abuse limits (unchanged from the FastAPI version, see docs/FEATURE_INVENTORY.md).
+    ws_messages_per_second: int = Field(default=5, ge=1)
+    ws_max_message_bytes: int = Field(default=8192, ge=256)
+    ws_max_connections_per_team: int = Field(default=2, ge=1)
+    ws_max_connections_per_screen: int = Field(default=3, ge=1)
+    ws_max_connections_per_host: int = Field(default=2, ge=1)
+    ws_handshakes_per_minute: int = Field(default=120, ge=1)
+    rest_join_per_minute: int = Field(default=60, ge=1)
+    rest_auth_per_minute: int = Field(default=10, ge=1)
+    rest_lookup_per_minute: int = Field(default=120, ge=1)
+    # How many proxies in front of the app append to X-Forwarded-For (Render: 1, nginx: 1).
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=5)
+
+    @property
+    def frontend_origins(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.frontend_origin.split(",") if o.strip()]
+
+    @property
+    def allowed_host_list(self) -> list[str]:
+        return [h.strip() for h in self.allowed_hosts.split(",") if h.strip()]
+
+    @model_validator(mode="after")
+    def check_production_secrets(self) -> Self:
+        # Fail fast instead of running prod with a guessable secret.
+        if self.app_env == "prod":
+            for name, value, default in (
+                ("JWT_SECRET", self.jwt_secret, DEFAULT_JWT_SECRET),
+                ("DJANGO_SECRET_KEY", self.django_secret_key, DEFAULT_DJANGO_SECRET),
+            ):
+                if value == default:
+                    raise ValueError(f"{name} must be set in production")
+                if len(value) < MIN_PROD_SECRET_LENGTH:
+                    raise ValueError(f"{name} must be at least {MIN_PROD_SECRET_LENGTH} characters")
+        return self
+
+
+def database_config(url: str) -> dict[str, object]:
+    """DATABASE_URL -> Django DATABASES["default"] (psycopg 3).
+
+    "sslmode" and the asyncpg spelling "ssl" both end up as libpq's sslmode.
+    """
+    parts = urlsplit(url)
+    if parts.scheme.split("+")[0] not in {"postgres", "postgresql"}:
+        raise ValueError("DATABASE_URL must be a PostgreSQL URL")
+    query = dict(parse_qsl(parts.query))
+    options: dict[str, str] = {}
+    sslmode = query.get("sslmode") or query.get("ssl")
+    if sslmode:
+        options["sslmode"] = sslmode
+    return {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": unquote(parts.path.lstrip("/")),
+        "USER": unquote(parts.username or ""),
+        "PASSWORD": unquote(parts.password or ""),
+        "HOST": parts.hostname or "",
+        "PORT": str(parts.port or 5432),
+        "OPTIONS": options,
+        # Keep connections between requests (dev/prod); ASGI code closes stale ones.
+        "CONN_MAX_AGE": 60,
+        "CONN_HEALTH_CHECKS": True,
+    }
+
+
+@lru_cache
+def get_app_settings() -> AppSettings:
+    return AppSettings()

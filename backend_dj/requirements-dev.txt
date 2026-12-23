@@ -1,0 +1,17 @@
+# Development and CI dependencies.
+-r requirements.txt
+pytest==9.2.0
+pytest-django==4.14.0
+pytest-asyncio==1.5.0
+pytest-timeout==2.4.0
+pytest-cov==7.1.0
+httpx==0.29.0
+# Starlette's TestClient speaks ASGI HTTP + WebSocket to our Django/Channels app.
+starlette==1.11.2
+ruff==0.17.8
+mypy==2.5.0
+django-stubs==6.1.3
+pre-commit==4.7.0
+# scripts/load_test.py
+websockets==17.4
+djangorestframework-stubs==3.18.2

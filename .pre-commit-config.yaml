@@ -1,0 +1,10 @@
+# pre-commit install   (once)  ->  ruff runs on every `git commit`.
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff
+        files: ^backend_dj/
+        args: [--fix]
+      - id: ruff-format
+        files: ^backend_dj/
