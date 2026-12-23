@@ -47,7 +47,7 @@ python scripts/wake.py --api https://<your-service>.onrender.com
 Backs up PostgreSQL to `backups/quiz-YYYYMMDD-HHMMSS.dump` (pg_dump custom format; `backups/` is git-ignored)
 and checks the copy with `pg_restore --list`. The database URL comes from `BACKUP_DATABASE_URL` or is asked
 for with hidden input; the password goes to pg_dump through libpq environment variables, never on a command
-line. Uses a local `pg_dump` if installed, otherwise Docker (`postgres:16-alpine`).
+line. Uses a local `pg_dump` if installed, otherwise Docker (`postgres:18-alpine`, or `PG_IMAGE`; a local pg_dump older than the server falls back to Docker).
 
 ```powershell
 python scripts/backup.py --keep 8      # keep the 8 newest copies

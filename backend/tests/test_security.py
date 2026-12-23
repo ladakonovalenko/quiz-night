@@ -7,7 +7,14 @@ import pytest
 from rest_framework_simplejwt.exceptions import TokenError
 
 from accounts.tokens import HostAccessToken
-from common.security import generate_token, hash_password, hash_token, tokens_match, verify_password
+from common.security import (
+    generate_token,
+    hash_password,
+    hash_token,
+    is_password_hash,
+    tokens_match,
+    verify_password,
+)
 from tests.conftest import TEST_JWT_SECRET, make_token
 
 
@@ -86,3 +93,9 @@ def test_a_token_from_the_fastapi_version_is_no_longer_accepted() -> None:
     old = jwt.encode(payload, TEST_JWT_SECRET, algorithm="HS256")
     with pytest.raises(TokenError):
         HostAccessToken(old)
+
+
+def test_is_password_hash_knows_bcrypt_and_nothing_else() -> None:
+    assert is_password_hash(hash_password("secret-pass", 4))
+    for value in ["", "plain-text", "!unusable", "pbkdf2_sha256$1$salt$hash", "$2b$04$short"]:
+        assert not is_password_hash(value), value

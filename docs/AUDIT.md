@@ -312,7 +312,7 @@ python scripts\backup.py --keep 8
 
 ```powershell
 $env:PGURL = Read-Host "External Database URL"
-docker run --rm -e PGURL -v "${PWD}\backups:/backups" postgres:16-alpine sh -c 'pg_dump "$PGURL" -Fc -f /backups/render-$(date +%Y%m%d).dump'
+docker run --rm -e PGURL -v "${PWD}\backups:/backups" postgres:18-alpine sh -c 'pg_dump "$PGURL" -Fc -f /backups/render-$(date +%Y%m%d).dump'
 Remove-Item Env:PGURL
 ```
 

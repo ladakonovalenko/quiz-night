@@ -120,3 +120,43 @@ def test_rotate_keeps_the_newest_copies(tmp_path: Path) -> None:
         "quiz-20261215-100000.dump",
     ]
     assert backup.rotate(tmp_path, keep=0) == []  # 0 = keep everything
+
+
+# Render creates PostgreSQL 18 by default (versions 13-19 can be chosen); pg_dump cannot dump
+# a server newer than itself, so the Docker fallback must be new enough.
+
+
+def test_docker_fallback_uses_a_new_postgres_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        backup.shutil, "which", lambda name: "/bin/docker" if name == "docker" else None
+    )
+    monkeypatch.delenv("PG_IMAGE", raising=False)
+    assert "postgres:18-alpine" in backup.tool("pg_dump", Path("/b"), {"PGHOST": "h"})
+    monkeypatch.setenv("PG_IMAGE", "postgres:19-alpine")
+    assert "postgres:19-alpine" in backup.tool("pg_dump", Path("/b"), {"PGHOST": "h"})
+
+
+def test_an_old_local_pg_dump_falls_back_to_docker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(backup.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls: list[list[str]] = []
+
+    class Done:
+        def __init__(self, returncode: int, stdout: str = "", stderr: str = "") -> None:
+            self.returncode, self.stdout, self.stderr = returncode, stdout, stderr
+
+    def run(cmd: list[str], **_: object) -> Done:
+        calls.append(cmd)
+        if cmd[0] == "pg_dump":
+            return Done(1, stderr="pg_dump: error: aborting because of server version mismatch")
+        if "pg_dump" in cmd:  # the Docker retry writes the file
+            (tmp_path / cmd[-1].rsplit("/", 1)[-1]).write_bytes(b"dump")
+            return Done(0)
+        return Done(0, stdout="1; 2 TABLE DATA public hosts quiz\n")
+
+    monkeypatch.setattr(backup.subprocess, "run", run)
+    path = backup.run_backup("postgresql://u:p@h/db", tmp_path, keep=0)
+    assert path.exists()
+    assert [c[0] for c in calls] == ["pg_dump", "docker", "pg_restore"]
+    assert all("p@h" not in " ".join(c) for c in calls)  # the password is never on a command line

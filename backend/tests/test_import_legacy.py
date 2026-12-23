@@ -97,3 +97,50 @@ def test_connection_error_does_not_print_the_url() -> None:
     with pytest.raises(CommandError) as error:
         call_command("import_legacy", source=f"postgresql://quiz:{secret}@127.0.0.1:1/x")
     assert secret not in str(error.value)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_dry_run_checks_everything_and_leaves_the_database_empty(legacy_url: str) -> None:
+    sequence_before = _host_sequence()
+    out = StringIO()
+    call_command("import_legacy", source=legacy_url, dry_run=True, stdout=out)
+    text = out.getvalue()
+    assert "answers         1 rows (source 1)" in text
+    assert "Dry run: every table matches the source; nothing was written." in text
+    assert not Host.objects.exists() and not Game.objects.exists()
+    # Sequences are not transactional in Postgres: a dry run must not move them.
+    assert _host_sequence() == sequence_before
+
+
+def _host_sequence() -> tuple[int, bool]:
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_get_serial_sequence('hosts', 'id')")
+        (name,) = cursor.fetchone()
+        cursor.execute(f"SELECT last_value, is_called FROM {name}")  # noqa: S608
+        last_value, is_called = cursor.fetchone()
+    return int(last_value), bool(is_called)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_the_report_names_unfinished_games_and_unknown_password_hashes(legacy_url: str) -> None:
+    with psycopg.connect(legacy_url) as conn:
+        conn.execute(
+            "UPDATE games SET status = 'in_progress', phase = 'question_active' WHERE id = 9"
+        )
+        conn.execute("UPDATE hosts SET password_hash = 'plain-text' WHERE id = 7")
+    out = StringIO()
+    call_command("import_legacy", source=legacy_url, dry_run=True, stdout=out)
+    text = out.getvalue()
+    assert "Unfinished games: 1 (K7MP4Q)" in text
+    assert "Hosts whose password will not work: 1 (old@example.com)" in text
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_real_import_also_compares_counts(legacy_url: str) -> None:
+    out = StringIO()
+    call_command("import_legacy", source=legacy_url, stdout=out)
+    assert "Import finished: every table matches the source." in out.getvalue()
+    assert "Unfinished games: 0" in out.getvalue()
+    assert "Hosts whose password will not work: 0" in out.getvalue()
