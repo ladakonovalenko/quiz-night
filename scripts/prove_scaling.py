@@ -35,8 +35,8 @@ async def open_socket(api: str, path: str) -> tuple[Any, str]:
     return ws, instance
 
 
-async def next_message(ws: Any, type_: str, timeout: float = 5.0) -> dict[str, Any]:
-    deadline = time.monotonic() + timeout
+async def next_message(ws: Any, type_: str, wait_s: float = 5.0) -> dict[str, Any]:
+    deadline = time.monotonic() + wait_s
     while time.monotonic() < deadline:
         raw = await asyncio.wait_for(ws.recv(), deadline - time.monotonic())
         data = json.loads(raw)
