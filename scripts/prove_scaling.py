@@ -31,7 +31,8 @@ def ws_url(api: str, path: str) -> str:
 
 async def open_socket(api: str, path: str) -> tuple[Any, str]:
     ws = await websockets.connect(ws_url(api, path), open_timeout=10)
-    instance = ws.response.headers.get("x-quiz-instance", "?")
+    response = ws.response
+    instance = response.headers.get("x-quiz-instance", "?") if response else "?"
     return ws, instance
 
 
@@ -41,7 +42,8 @@ async def next_message(ws: Any, type_: str, wait_s: float = 5.0) -> dict[str, An
         raw = await asyncio.wait_for(ws.recv(), deadline - time.monotonic())
         data = json.loads(raw)
         if data["type"] == type_:
-            return data["payload"]  # type: ignore[no-any-return]
+            payload: dict[str, Any] = data["payload"]
+            return payload
     raise TimeoutError(type_)
 
 
