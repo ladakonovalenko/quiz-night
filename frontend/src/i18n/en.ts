@@ -154,6 +154,7 @@ export const en: Messages = {
     toFinal: 'To the final',
     leaderboard: 'Scoreboard',
     final: 'Final',
+    joinQr: 'QR code: opens the join page for teams',
     downloadReport: 'Download results (CSV)',
     downloadingReport: 'Preparing…',
     place: (n: number) => `${ordinal(n)} place`,

@@ -22,6 +22,9 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/**/*.test.{ts,tsx}', 'src/main.tsx', 'src/vite-env.d.ts'],
       reporter: ['text-summary', 'text'],
+      // A floor, not a goal (audit U-04): just under today's numbers, so CI fails if
+      // coverage drops. The host and screen zones are the weak spot (~30-40 %).
+      thresholds: { lines: 60, statements: 59, branches: 55, functions: 51 },
     },
   },
 })

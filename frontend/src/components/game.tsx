@@ -59,7 +59,7 @@ export function Timer({ size = 'md' }: { size?: 'md' | 'xl' }) {
 export function JoinQr({ url, size = 180 }: { url: string; size?: number }) {
   return (
     <div className="inline-block rounded-card bg-white p-3">
-      <QRCodeSVG value={url} size={size} marginSize={0} />
+      <QRCodeSVG value={url} size={size} marginSize={0} role="img" title={t.game.joinQr} />
     </div>
   )
 }

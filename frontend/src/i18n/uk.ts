@@ -145,6 +145,7 @@ export const uk = {
     toFinal: 'До фіналу',
     leaderboard: 'Табло',
     final: 'Фінал',
+    joinQr: 'QR-код: відкриває сторінку входу для команд',
     downloadReport: 'Завантажити результати (CSV)',
     downloadingReport: 'Готую…',
     place: (n: number) => `${n} місце`,
