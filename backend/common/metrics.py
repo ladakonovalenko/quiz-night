@@ -8,6 +8,10 @@ them up (sum by ...). Counters and histograms are updated where things happen; g
     quiz_rooms                           games with at least one socket on this instance
     quiz_games{status}                   games in the database (lobby / in_progress)
     quiz_answers_total{result}           answers: accepted / rejected
+    quiz_answer_rejections_total{reason,arrived}
+                                         rejected answers by reason, and whether the answer
+                                         reached this server before or after the deadline
+    quiz_game_lock_wait_seconds          time a command waited for its game's lock
     quiz_ws_command_seconds{type}        time to handle a WebSocket command (lock + engine
                                          + Redis + Postgres + broadcast)
     quiz_http_request_seconds{view,method,status}
@@ -32,6 +36,18 @@ from prometheus_client.registry import Collector
 REGISTRY = CollectorRegistry(auto_describe=True)
 
 ANSWERS = Counter("quiz_answers", "Answers submitted by teams", ["result"], registry=REGISTRY)
+ANSWER_REJECTIONS = Counter(
+    "quiz_answer_rejections",
+    "Rejected answers: the engine's reason, and when the answer reached the server",
+    ["reason", "arrived"],  # arrived: before_deadline / after_deadline / unknown
+    registry=REGISTRY,
+)
+GAME_LOCK_WAIT = Histogram(
+    "quiz_game_lock_wait_seconds",
+    "Time a command waited for its game's lock (commands of one game run one at a time)",
+    buckets=(0.001, 0.005, 0.025, 0.1, 0.25, 0.5, 1.0, 2.0, 3.0, 5.0, 10.0),
+    registry=REGISTRY,
+)
 WS_COMMAND_SECONDS = Histogram(
     "quiz_ws_command_seconds",
     "Time to handle one WebSocket command",

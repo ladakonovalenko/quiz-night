@@ -81,6 +81,7 @@ def _start_question(state: GameState, index: int, now: datetime) -> list[Outgoin
     state.phase = Phase.QUESTION_ACTIVE
     state.question_started_at = now
     state.question_ends_at = now + timedelta(seconds=question.answer_time_sec)
+    state.question_closed_at = None
     state.groups = ()
     state.answers_for(question.id)
 
@@ -94,8 +95,9 @@ def _start_question(state: GameState, index: int, now: datetime) -> list[Outgoin
     ]
 
 
-def _close_question(state: GameState, reason: str) -> list[Outgoing]:
+def _close_question(state: GameState, reason: str, now: datetime) -> list[Outgoing]:
     state.phase = Phase.QUESTION_CLOSED
+    state.question_closed_at = now
     return [
         Outgoing(
             Audience.everyone(),
@@ -127,8 +129,8 @@ def _start_game(state: GameState, _cmd: object, _actor: Actor, now: datetime) ->
     return _start_question(state, 0, now)
 
 
-def _close(state: GameState, _cmd: object, _actor: Actor, _now: datetime) -> list[Outgoing]:
-    return _close_question(state, reason="host")
+def _close(state: GameState, _cmd: object, _actor: Actor, now: datetime) -> list[Outgoing]:
+    return _close_question(state, reason="host", now=now)
 
 
 def _open_review(state: GameState, _cmd: object, _actor: Actor, _now: datetime) -> list[Outgoing]:
@@ -266,10 +268,20 @@ def _submit(state: GameState, cmd: object, actor: Actor, now: datetime) -> list[
     if cmd.question_id != question.id:
         raise EngineError(ErrorCode.WRONG_QUESTION, "This question is no longer active")
 
-    # The deadline is checked here too: the timer task may fire a bit late,
-    # but an answer at or after ends_at is never accepted.
+    # Judged by when the answer REACHED the server: commands of one game wait for each
+    # other, so under load an answer that came in time may get its turn after the
+    # deadline. received_at is stamped by the server; never trusted beyond "now".
+    arrived = now if cmd.received_at is None else min(cmd.received_at, now)
     ends_at = require(state.question_ends_at, "question deadline")
-    if now >= ends_at:
+    if state.phase == Phase.QUESTION_CLOSED:
+        # Closed while this answer waited: it counts only if it arrived before the close
+        # (and the deadline). Unknown close time (rebuilt from Postgres): refuse.
+        closed_at = state.question_closed_at
+        if closed_at is None or arrived >= min(ends_at, closed_at):
+            raise EngineError(ErrorCode.QUESTION_CLOSED, "The question is closed")
+    # The timer task may fire a bit late, but an answer that arrived at or after
+    # ends_at is never accepted.
+    if arrived >= ends_at:
         raise EngineError(ErrorCode.TIME_IS_UP, "Time is up")
 
     text = " ".join(cmd.text.split())
@@ -285,7 +297,7 @@ def _submit(state: GameState, cmd: object, actor: Actor, now: datetime) -> list[
         question_id=question.id,
         raw_text=text,
         normalized_text=normalize_answer(text),
-        submitted_at=now,
+        submitted_at=arrived,
     )
 
     messages = [
@@ -314,7 +326,7 @@ def _timeout(state: GameState, cmd: object, _actor: Actor, now: datetime) -> lis
     # Stale timer (question already closed or another question) or fired too early: ignore.
     if not is_current or state.question_ends_at is None or now < state.question_ends_at:
         return []
-    return _close_question(state, reason="timer")
+    return _close_question(state, reason="timer", now=now)
 
 
 def _team_joined(state: GameState, cmd: object, _actor: Actor, _now: datetime) -> list[Outgoing]:

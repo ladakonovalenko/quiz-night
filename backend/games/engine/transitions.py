@@ -34,9 +34,11 @@ RULES: dict[type, Rule] = {
     c.ShowLeaderboard: Rule(HOST, frozenset({Phase.ANSWER_REVEALED})),
     c.Next: Rule(HOST, frozenset({Phase.ANSWER_REVEALED, Phase.LEADERBOARD})),
     c.Finish: Rule(HOST, frozenset({Phase.LOBBY, Phase.ANSWER_REVEALED, Phase.LEADERBOARD})),
+    # QUESTION_CLOSED too: an answer that arrived before the close may get its turn after
+    # it (the handler checks the arrival time and refuses everything else).
     c.SubmitAnswer: Rule(
         frozenset({Role.TEAM}),
-        frozenset({Phase.QUESTION_ACTIVE}),
+        frozenset({Phase.QUESTION_ACTIVE, Phase.QUESTION_CLOSED}),
         wrong_phase=ErrorCode.QUESTION_CLOSED,
     ),
     # A timer may fire in any phase; its handler ignores stale timers.

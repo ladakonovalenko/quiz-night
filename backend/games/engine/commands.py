@@ -1,6 +1,7 @@
 """Commands: what someone wants to happen. The engine decides whether it may."""
 
 from dataclasses import dataclass
+from datetime import datetime
 
 from games.engine.state import Role
 
@@ -84,6 +85,9 @@ class Finish:
 class SubmitAnswer:
     question_id: int
     text: str
+    # When the answer reached the server, stamped by the server (never by the client).
+    # Commands of one game wait for each other, so this can be well before "now".
+    received_at: datetime | None = None
 
 
 # ---------- system ----------

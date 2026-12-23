@@ -14,10 +14,12 @@ Where state lives, how the lock works and how messages reach sockets is pluggabl
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, Protocol
 
+from common.metrics import GAME_LOCK_WAIT
 from games.engine import apply, build_snapshot
 from games.engine import commands as c
 from games.engine.clock import Clock
@@ -123,7 +125,9 @@ class GameHub:
 
     async def handle(self, game_id: int, actor: Actor, command: c.Command) -> None:
         """Applies a command. Raises EngineError if the engine says no."""
+        waiting = time.perf_counter()
         async with self.locks.acquire(game_id):
+            GAME_LOCK_WAIT.observe(time.perf_counter() - waiting)
             try:
                 await self._apply_and_save(game_id, actor, command)
             except StaleGameState:
@@ -153,6 +157,15 @@ class GameHub:
 
         if result.messages:
             await self.broadcaster.publish(game_id, result.state.version, result.messages)
+
+    async def question_deadline(self, game_id: int, question_id: int) -> datetime | None:
+        """The deadline of this question if it is the game's current one (for metrics)."""
+        state = await self.store.get(game_id)
+        if state is None or state.current_question is None:
+            return None
+        if state.current_question.id != question_id:
+            return None
+        return state.question_ends_at
 
     async def notify_team_joined(self, game_id: int, team_id: int, name: str) -> None:
         """Called by the REST join endpoint after the team row is committed."""

@@ -96,6 +96,7 @@ def encode_state(state: GameState) -> str:
         "phase": state.phase.value,
         "question_index": state.question_index,
         "question_started_at": _dt(state.question_started_at),
+        "question_closed_at": _dt(state.question_closed_at),
         "question_ends_at": _dt(state.question_ends_at),
         "teams": [{"id": t.id, "name": t.name} for t in state.teams.values()],
         # JSON object keys are strings, so answers are stored as a flat list.
@@ -161,6 +162,8 @@ def decode_state(raw: str | bytes) -> GameState:
         phase=Phase(data["phase"]),
         question_index=data["question_index"],
         question_started_at=_parse_dt(data["question_started_at"]),
+        # .get: states stored by an older version have no such key
+        question_closed_at=_parse_dt(data.get("question_closed_at")),
         question_ends_at=_parse_dt(data["question_ends_at"]),
         teams={t["id"]: TeamState(id=t["id"], name=t["name"]) for t in data["teams"]},
         answers=answers,
