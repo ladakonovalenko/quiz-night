@@ -37,6 +37,7 @@ WS_HANDSHAKES_PER_MINUTE above the number of teams; --run-time is a safety stop)
 """
 
 import json
+import logging
 import random
 import re
 import statistics
@@ -190,6 +191,17 @@ def _report(environment: Environment, **_: Any) -> None:
 
 @events.test_start.add_listener
 def _create_games(environment: Environment, **_: Any) -> None:
+    try:
+        _setup(environment)
+    except Exception:
+        # Without games every team fails at once and the run would idle until --run-time.
+        logging.getLogger(__name__).exception("Setting up the games failed: stopping")
+        if environment.runner is not None:
+            gevent.spawn_later(0.1, environment.runner.quit)
+        raise
+
+
+def _setup(environment: Environment) -> None:
     options = environment.parsed_options
     assert options is not None
     RUN.outcomes.clear()
@@ -204,7 +216,8 @@ def _create_games(environment: Environment, **_: Any) -> None:
         f"{RUN.host_url}/auth/register",
         json={
             "email": f"load-{unique}@example.com",
-            "password": f"load-pass-{unique}",
+            # Not like the email: the server refuses passwords similar to it (S-10).
+            "password": f"night-quiz-{uuid.uuid4().hex}",
             "display_name": "Load host",
         },
         timeout=10,
