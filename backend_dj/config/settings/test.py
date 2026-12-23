@@ -1,4 +1,5 @@
 from .base import *  # noqa: F403
+from .base import APP
 
-# Fast password hashing in tests (bcrypt rounds come from AppSettings in tests).
-PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+# The cheapest bcrypt cost: tests create many hosts.
+APP.bcrypt_rounds = 4

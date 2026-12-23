@@ -19,6 +19,7 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",
     "corsheaders",
     "rest_framework",
     "drf_spectacular",
@@ -60,7 +61,9 @@ TEMPLATES = [
 ]
 
 DATABASES = {"default": database_config(APP.database_url)}
-DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+# 32-bit ids, like the FastAPI schema (and plenty for a quiz app).
+DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
+AUTH_USER_MODEL = "accounts.Host"
 
 LANGUAGE_CODE = "uk"
 TIME_ZONE = "UTC"
