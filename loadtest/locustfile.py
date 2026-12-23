@@ -28,7 +28,7 @@ import random
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, ClassVar
 
 import gevent
 import requests
@@ -52,7 +52,7 @@ class Game:
 
 class Run:
     host_url = ""
-    games: list[Game] = []
+    games: ClassVar[list[Game]] = []
     next_team = 0
     lock = threading.Lock()
 
@@ -126,7 +126,7 @@ def _create_games(environment: Environment, **_: Any) -> None:
 def _host(env: Environment, game: Game) -> None:
     try:
         _play(game)
-    except Exception as error:  # a refused socket, a dropped connection...
+    except Exception as error:  # noqa: BLE001 - any failure ends this game and is reported
         env.events.request.fire(
             request_type="WS",
             name="host drives the game",
@@ -222,8 +222,8 @@ class Team(User):
         while True:
             try:
                 message = json.loads(self.ws.recv())
-            except Exception:
-                return
+            except (websocket.WebSocketException, OSError, ValueError):
+                return  # the socket closed (end of the run) or sent something unreadable
             received = time.time()
             kind, payload = message["type"], message["payload"]
             if kind == "question_started":
