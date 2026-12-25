@@ -79,4 +79,16 @@ jobs:
           DJANGO_SETTINGS_MODULE: config.settings.test
 
       - name: Tests (pytest + coverage, fails below 95 %)
-        run: pytest --cov
+        run: pytest --cov --alluredir=allure-results
+
+      - name: Allure report (backend)
+        if: always()
+        run: npx --yes allure@3.34.1 generate allure-results -o allure-report-backend
+
+      - name: Upload the backend Allure report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-backend
+          path: backend/allure-report-backend/
+          retention-days: 14

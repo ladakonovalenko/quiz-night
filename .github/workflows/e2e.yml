@@ -2,7 +2,8 @@ name: E2E (Playwright)
 
 # Real browsers against the real stack: Django (uvicorn) + Celery worker + Postgres + Redis
 # + the Vite dev server. On a failure the HTML report, screenshots, videos and traces are
-# uploaded as an artifact (Actions → the run → Artifacts).
+# uploaded as an artifact (Actions → the run → Artifacts). The Allure report and the
+# Newman (Postman) results are uploaded on every run as qa-reports.
 on:
   push:
   pull_request:
@@ -81,9 +82,30 @@ jobs:
           npm ci
           npx playwright install --with-deps chromium
 
+      - name: API contract (Postman collection with Newman)
+        run: |
+          npx --yes newman@6.2.3 run qa/postman/quiz-night.postman_collection.json \
+            -e qa/postman/local.postman_environment.json \
+            --reporters cli,junit --reporter-junit-export newman/junit.xml
+
       - name: Playwright
         working-directory: frontend
         run: npx playwright test
+
+      - name: Allure report (steps, screenshots, attachments)
+        if: always()
+        working-directory: frontend
+        run: npx --yes allure@3.34.1 generate allure-results -o allure-report
+
+      - name: Upload the Allure report and Newman results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-reports
+          path: |
+            frontend/allure-report/
+            newman/junit.xml
+          retention-days: 14
 
       - name: Upload the report on failure
         if: failure()
