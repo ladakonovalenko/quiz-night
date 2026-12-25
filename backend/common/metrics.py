@@ -16,6 +16,7 @@ them up (sum by ...). Counters and histograms are updated where things happen; g
                                          + Redis + Postgres + broadcast)
     quiz_http_request_seconds{view,method,status}
     quiz_celery_queue_length{queue}      tasks waiting in the Celery queue (Redis)
+    quiz_ready{check}                    1/0 per /ready check (database, redis)
 """
 
 import time
@@ -70,10 +71,15 @@ class LiveCollector(Collector):
     def __init__(self) -> None:
         self.hub_source: Callable[[], Any] | None = None  # set by the ASGI app at startup
 
+    def describe(self) -> list[GaugeMetricFamily]:
+        # Without this, registering would call collect() at import time (DB, Redis).
+        return []
+
     def collect(self) -> Iterator[GaugeMetricFamily]:
         yield from self._connections()
         yield from self._games()
         yield from self._celery_queue()
+        yield from self._readiness()
 
     def _connections(self) -> Iterator[GaugeMetricFamily]:
         hub = self.hub_source() if self.hub_source else None
@@ -135,6 +141,22 @@ class LiveCollector(Collector):
             "quiz_celery_queue_length", "Tasks waiting in the Celery queue", labels=["queue"]
         )
         gauge.add_metric([queue], length)
+        yield gauge
+
+    def _readiness(self) -> Iterator[GaugeMetricFamily]:
+        """The same checks as GET /ready, as 1/0 per check (alert: instance not ready)."""
+        from django.conf import settings
+
+        from common.readiness import readiness_checks
+
+        checks = readiness_checks(settings.APP)
+        gauge = GaugeMetricFamily(
+            "quiz_ready",
+            "1 if a /ready check passes on this instance",
+            labels=["check"],
+        )
+        for check, result in checks.items():
+            gauge.add_metric([check], 1.0 if result == "ok" else 0.0)
         yield gauge
 
 

@@ -2,8 +2,6 @@ import hmac
 import ipaddress
 import logging
 
-import redis
-from django.db import connection
 from django.http import HttpResponse
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, inline_serializer
@@ -14,6 +12,7 @@ from rest_framework.views import APIView
 
 from common import __version__
 from common.metrics import render
+from common.readiness import readiness_checks
 from common.runtime import runtime_of
 
 logger = logging.getLogger(__name__)
@@ -57,10 +56,7 @@ class ReadyView(APIView):
         }
     )
     def get(self, request: Request) -> Response:
-        settings = runtime_of(request).settings
-        checks = {"database": _check_database()}
-        if settings.state_store == "redis":  # games live in Redis: no Redis, no games
-            checks["redis"] = _check_redis(settings.redis_url)
+        checks = readiness_checks(runtime_of(request).settings)
         ok = all(value == "ok" for value in checks.values())
         return Response(
             {"status": "ready" if ok else "not_ready", "checks": checks},
@@ -84,28 +80,6 @@ def _direct_from_private_network(request: Request) -> bool:
     except ValueError:
         return False
     return any(address in network for network in PRIVATE_NETWORKS)
-
-
-def _check_database() -> str:
-    try:
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT 1")
-        return "ok"
-    except Exception as error:
-        logger.warning("Readiness: database check failed: %s", error)
-        return "error"
-
-
-def _check_redis(url: str) -> str:
-    client = redis.Redis.from_url(url, socket_timeout=1, socket_connect_timeout=1)
-    try:
-        client.ping()
-        return "ok"
-    except Exception as error:
-        logger.warning("Readiness: Redis check failed: %s", error)
-        return "error"
-    finally:
-        client.close()
 
 
 @extend_schema(exclude=True)

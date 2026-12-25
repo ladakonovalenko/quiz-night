@@ -164,16 +164,16 @@ async def test_ready_checks_the_database(client: AsyncClient) -> None:
 async def test_not_ready_without_the_database(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from common import views
+    from common import readiness
 
-    monkeypatch.setattr(views, "_check_database", lambda: "error")
+    monkeypatch.setattr(readiness, "_check_database", lambda: "error")
     response = await client.get("/ready")
     assert response.status_code == 503
     assert response.json()["status"] == "not_ready"
 
 
 def test_redis_check() -> None:
-    from common.views import _check_redis
+    from common.readiness import _check_redis
     from tests.conftest import TEST_REDIS_URL
 
     assert _check_redis("redis://127.0.0.1:1/0") == "error"  # nothing listens on port 1
@@ -283,3 +283,22 @@ async def test_metrics_without_a_token_only_answer_the_private_network(
         assert await get("203.0.113.9", {"Authorization": "Bearer scrape-token-1234"}) == 200
     finally:
         settings_obj.metrics_token = ""
+
+
+@pytest.mark.django_db
+def test_readiness_is_a_metric_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """quiz_ready{check} = 1/0: the alert "instance not ready" without a blackbox exporter."""
+    from common import readiness
+
+    families = {family.name: family for family in LIVE._readiness()}
+    ready = {s.labels["check"]: s.value for s in families["quiz_ready"].samples}
+    assert ready == {"database": 1.0, **({"redis": 1.0} if "redis" in ready else {})}
+
+    monkeypatch.setattr(readiness, "_check_database", lambda: "error")
+    (family,) = list(LIVE._readiness())
+    assert {s.labels["check"]: s.value for s in family.samples}["database"] == 0.0
+
+
+async def test_metrics_page_lists_readiness(client: AsyncClient) -> None:
+    body = (await client.get("/metrics")).text
+    assert 'quiz_ready{check="database"} 1.0' in body
