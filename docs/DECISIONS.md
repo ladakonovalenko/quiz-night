@@ -709,3 +709,9 @@ The leaderboard also exists in raw SQL (`games/sql.py`, a CTE and window functio
 - `docs/qa/TEST_PLAN.md` and 20 test cases, each naming the test that runs it; a test checks those names exist.
 
 **Alternatives.** Hand-written collection JSON only (hard to review in a diff); Bearer tokens in Postman (simpler, but would not test the cookie + CSRF path browsers use); Allure 2 CLI (needs Java).
+
+## D-75 · Cloud Run is prepared, not deployed: manual workflow, WIF, Secret Manager
+
+**Chosen.** `deploy/cloudrun` (service, migrate job, one-time `setup.sh`) and `deploy-cloudrun.yml`, run only by hand, behind a GitHub Environment. GitHub's OIDC token is exchanged through Workload Identity Federation limited to this repository's `main`; no service-account key exists. Two service accounts: the runtime one reads its five secrets and connects to Cloud SQL; the deploy one may update Cloud Run, push to one Artifact Registry repo and act as the runtime account only. Instance-based billing (`cpu-throttling: false`) because question timers and inline background work run outside requests; `minScale 0` between nights; `/ready` as the startup probe. Two app changes came with it, each test-first: platform probes by IP are answered (`common/probes.py`), and `?host=/cloudsql/...` in `DATABASE_URL` is a Unix socket.
+
+**Alternatives.** `gcloud run deploy --source` (Cloud Build builds; less control over the image); a JSON key in GitHub Secrets (long-lived, stealable); App Runner (no WebSockets, closed to new customers since 30 April 2026); `minScale 1` always (≈ $44/month of CPU alone). `docs/CLOUD_GUIDE.md`.

@@ -202,3 +202,12 @@ def test_a_fresh_env_copied_from_the_example_loads() -> None:
     example = Path(__file__).resolve().parents[2] / ".env.example"
     settings = AppSettings(_env_file=example)  # type: ignore[call-arg]
     assert settings.cookie_secure is None
+
+
+def test_database_url_with_a_unix_socket_host() -> None:
+    """Cloud SQL on Cloud Run: the socket directory comes as ?host=/cloudsql/<instance>."""
+    url = "postgresql://quiz:p%40ss@/quiz?host=/cloudsql/proj:europe-west1:quiz-db"
+    config = database_config(url)
+    assert config["HOST"] == "/cloudsql/proj:europe-west1:quiz-db"
+    assert (config["NAME"], config["USER"], config["PASSWORD"]) == ("quiz", "quiz", "p@ss")
+    assert "host" not in config["OPTIONS"]  # type: ignore[operator]

@@ -1,0 +1,36 @@
+# Cloud Run job: `manage.py migrate` with the new image, before the service gets it.
+# A failed migration stops the workflow; the running revision keeps serving.
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: quiz-night-migrate
+spec:
+  template:
+    metadata:
+      annotations:
+        run.googleapis.com/cloudsql-instances: ${CLOUDSQL_INSTANCE}
+    spec:
+      taskCount: 1
+      template:
+        spec:
+          serviceAccountName: ${RUNTIME_SA}
+          maxRetries: 0
+          timeoutSeconds: 600
+          containers:
+            - image: ${IMAGE}
+              command: [python, manage.py, migrate, --noinput]
+              resources:
+                limits: {cpu: "1", memory: 512Mi}
+              env:
+                - {name: APP_ENV, value: prod}
+                - {name: STATE_STORE, value: redis}
+                - {name: ALLOWED_HOSTS, value: "${APP_HOST}"}
+                - {name: FRONTEND_ORIGIN, value: "https://${APP_HOST}"}
+                - name: JWT_SECRET
+                  valueFrom: {secretKeyRef: {name: quiz-jwt-secret, key: latest}}
+                - name: DJANGO_SECRET_KEY
+                  valueFrom: {secretKeyRef: {name: quiz-django-secret-key, key: latest}}
+                - name: DATABASE_URL
+                  valueFrom: {secretKeyRef: {name: quiz-database-url, key: latest}}
+                - name: REDIS_URL
+                  valueFrom: {secretKeyRef: {name: quiz-redis-url, key: latest}}

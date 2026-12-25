@@ -1,0 +1,80 @@
+name: Deploy to Cloud Run
+
+# Manual only (Actions → "Deploy to Cloud Run" → Run workflow). No keys: GitHub's OIDC
+# token is exchanged for a short-lived Google token through Workload Identity Federation,
+# and the provider accepts only this repository's main branch (deploy/cloudrun/setup.sh).
+# Every value below is a repository VARIABLE, none is secret: docs/CLOUD_GUIDE.md.
+on:
+  workflow_dispatch:
+    inputs:
+      smoke:
+        description: After the deploy, check that /ready and /health answer
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write   # the OIDC token for Workload Identity Federation
+
+concurrency:
+  group: deploy-cloudrun
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: cloudrun   # add a protection rule (required reviewer) in Settings
+    env:
+      PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      REGION: ${{ vars.GCP_REGION }}
+      RUNTIME_SA: ${{ vars.GCP_RUNTIME_SA }}
+      CLOUDSQL_INSTANCE: ${{ vars.GCP_CLOUDSQL_INSTANCE }}
+      APP_HOST: ${{ vars.APP_HOST }}
+      IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT_ID }}/${{ vars.GCP_ARTIFACT_REPO }}/quiz-night:${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: All repository variables are set
+        run: |
+          for name in PROJECT_ID REGION RUNTIME_SA CLOUDSQL_INSTANCE APP_HOST; do
+            eval "value=\${$name}"
+            if [ -z "$value" ]; then echo "::error::variable for $name is not set"; exit 1; fi
+          done
+
+      - id: auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SA }}
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Build and push the image (the same Dockerfile as Render)
+        run: |
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+
+      - name: Migrate (Cloud Run job with the new image)
+        run: |
+          envsubst < deploy/cloudrun/migrate-job.yaml > /tmp/migrate-job.yaml
+          gcloud run jobs replace /tmp/migrate-job.yaml --region "$REGION"
+          gcloud run jobs execute quiz-night-migrate --region "$REGION" --wait
+
+      - name: Deploy the service
+        run: |
+          RELEASE="${GITHUB_SHA::12}" envsubst < deploy/cloudrun/service.yaml > /tmp/service.yaml
+          gcloud run services replace /tmp/service.yaml --region "$REGION"
+
+      - name: Smoke check
+        if: inputs.smoke
+        run: |
+          url="$(gcloud run services describe quiz-night --region "$REGION" --format='value(status.url)')"
+          code="$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 3 "$url/ready")"
+          if [ "$code" = 403 ]; then
+            echo "::error::403: the service is not public yet. Once, as the project owner: gcloud run services add-iam-policy-binding quiz-night --region $REGION --member=allUsers --role=roles/run.invoker (docs/CLOUD_GUIDE.md)"
+            exit 1
+          fi
+          test "$code" = 200
+          curl -fsS "https://${APP_HOST}/health"
