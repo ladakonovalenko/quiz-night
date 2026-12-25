@@ -157,8 +157,9 @@ All decisions with their alternatives are in [docs/DECISIONS.md](docs/DECISIONS.
 |---|---|
 | Backend | Python 3.12, Django 5.2, Django REST framework, simplejwt, drf-spectacular (OpenAPI), Django Channels + channels-redis, Celery, psycopg 3 (with pool), PostgreSQL 16, Redis 7, Pydantic (protocol), bcrypt, rapidfuzz |
 | Frontend | React 19, Vite, TypeScript (strict, no `any`), Redux Toolkit, Tailwind CSS v4, React Router, REST types generated from the OpenAPI schema |
-| Tests | pytest + pytest-django, Channels `WebsocketCommunicator`, vitest + Testing Library, **Playwright**, **Locust** |
-| Ops | Docker (multi-stage, non-root), Docker Compose, nginx, Let's Encrypt (certbot), Prometheus metrics, JSON logs, Sentry (optional), GitHub Actions |
+| Tests | pytest + pytest-django, Channels `WebsocketCommunicator`, vitest + Testing Library, **Playwright** (Page Object Model), **Postman/Newman**, **Allure** reports, **Locust**, axe-core |
+| Ops | Docker (multi-stage, non-root), Docker Compose, nginx, Let's Encrypt (certbot), **Prometheus + Grafana** (alert rules tested with promtool), JSON logs, **Sentry** (backend and browser, optional), GitHub Actions, **Google Cloud Run** (prepared: Workload Identity Federation, Secret Manager), **Kubernetes** (manifests, kind in CI) |
+| Data | PostgreSQL: indexes chosen from `EXPLAIN (ANALYZE, BUFFERS)` on a seeded 715 200-answer database, the leaderboard as SQL with a CTE and window functions ([docs/SQL_GUIDE.md](docs/SQL_GUIDE.md)) |
 
 ## Quick start (Windows, PowerShell)
 
@@ -196,11 +197,14 @@ docker compose up -d postgres redis
 cd backend
 pip install -r requirements-dev.txt
 ruff check .; mypy
-pytest --cov                    # 1 109 tests, coverage ≥ 95 % enforced (now ≈ 97 %)
+pytest --cov                    # 1 173 tests (5 are skipped by design: they apply to only one of the two game-state stores), coverage ≥ 95 % enforced (now ≈ 96 %)
 
 cd ../frontend
-npm run typecheck; npm run lint; npm run test:coverage; npm run build   # 276 tests, coverage floors per zone
-npm run e2e                     # Playwright: needs the backend and a Celery worker running
+npm run typecheck; npm run lint; npm run test:coverage; npm run build   # 286 tests, coverage floors per zone
+npm run e2e                     # Playwright: needs the backend and a Celery worker running (ALLURE=1 for an Allure report)
+
+cd ..
+npx newman run qa/postman/quiz-night.postman_collection.json -e qa/postman/local.postman_environment.json   # 25 requests, 99 assertions
 ```
 
 | Suite | Tests | What it covers |
@@ -208,23 +212,30 @@ npm run e2e                     # Playwright: needs the backend and a Celery wor
 | `backend/tests/engine` | 570 | every command × role × phase, the deadline at ±1 ms, timers, scoring and shared places, role filtering, normalization and grouping (Ukrainian cases), team-name rules |
 | `backend/tests/ws` | 162 | WebSocket scenarios, most run on both the **memory and Redis** backends: full games, close codes, reconnects, permissions, timers, late teams, protocol errors, limits, server restart, Redis losing data, two instances, failures after a commit; the state rebuilt from PostgreSQL equals the live state after every command; Channels `WebsocketCommunicator` tests; metrics |
 | `backend/tests/api` | 127 | every endpoint incl. permissions (foreign ids → 404), validation (422 with field paths), one error format, CSV report, join without a pool deadlock |
-| `backend/tests/realtime` + others | 250 | Redis lock/store/limits, channel layer, codec, models and constraints, admin, migrations ≡ models, settings, Celery tasks (idempotency, retries, broker outage), logs/metrics/readiness, OpenAPI schema is current, production files, the parity inventory |
-| `frontend` (vitest) | 276 | zod schemas for every REST/WS/localStorage shape (types inferred and checked against OpenAPI), the service worker's routing, the host's game and quiz editor and the projector in every phase, reducer and Redux store, clock sync, reconnect, WebSocket client (send queue, dead-socket detection), the team's phone end to end with Testing Library, the host's review panel, screen formats and sounds, WCAG contrast, both languages |
-| `frontend/e2e` (Playwright) | 11 | axe on every page and game phase (25 states, 0 violations); cookie sessions, silent refresh, WebSocket tickets, logout; offline shell of the production build; a real game with three phones and the projector to the final and the CSV download; the correct answer hidden from the projector and other teams in every WebSocket frame; a phone going offline and reloading; a late answer refused by the server; sign-in |
+| `backend/tests/realtime` + others | 314 | Redis lock/store/limits, channel layer, codec, models and constraints, admin, migrations ≡ models, settings, Celery tasks (idempotency, retries, broker outage), logs/metrics/readiness, query plans on seeded data and the SQL leaderboard, Sentry scrubbing on captured events, OpenAPI schema is current, production, observability, Cloud Run, Kubernetes and QA files, the parity inventory |
+| `frontend` (vitest) | 286 | zod schemas for every REST/WS/localStorage shape (types inferred and checked against OpenAPI), the service worker's routing, the host's game and quiz editor and the projector in every phase, reducer and Redux store, clock sync, reconnect, WebSocket client (send queue, dead-socket detection), the team's phone end to end with Testing Library, the host's review panel, screen formats and sounds, WCAG contrast, both languages |
+| `frontend/e2e` (Playwright) | 11 | axe on every page and game phase (25 states, 0 violations); cookie sessions, silent refresh, WebSocket tickets, logout; offline shell of the production build; a real game with three phones and the projector to the final and the CSV download; the correct answer hidden from the projector and other teams in every WebSocket frame; a phone going offline and reloading; a late answer refused by the server; sign-in. Written with Page Objects (`e2e/pages`) |
+| `qa/postman` (Newman) | 25 requests | the REST contract with a cookie session and automatic CSRF header, negative cases, refresh rotation; every response checked for time, JSON and the error shape |
 
 CI (GitHub Actions) runs on every push and pull request: backend (ruff, mypy, migrations check, pytest
 with real PostgreSQL and Redis, where Redis tests may not be skipped); frontend (typecheck, lint,
 vitest, build, the generated API types are current); Playwright against the real stack, uploading
-screenshots, videos and traces when a test fails; production files (shellcheck, PSScriptAnalyzer, `render.yaml` check, image builds, a smoke game in the image Render runs next to Postgres 18 and Redis, `nginx -t`).
+screenshots, videos and traces when a test fails, and Allure reports and Newman results on every run; Kubernetes (kubeconform, then a kind cluster and a smoke game); production files (shellcheck, PSScriptAnalyzer, `render.yaml` check, image builds, a smoke game in the image Render runs next to Postgres 18 and Redis, `nginx -t`).
 
 ### What the tests found
+
+Test plan and 20 test cases, each pointing at the test that runs it: [docs/qa/TEST_PLAN.md](docs/qa/TEST_PLAN.md).
+
 
 The browser and load tests found three real bugs, now fixed and covered:
 - a phone whose Wi-Fi dropped silently kept a dead socket: there is now a pong timeout and `offline`/`online` handling;
 - under ASGI every request thread kept its own Postgres connection until Postgres refused new clients: now a bounded psycopg pool;
 - a join held its pooled connection while waiting for the hub, which needed one too: ten joins at once deadlocked;
 - under load, answers that reached the server before the deadline were refused as late (judged when their turn for the game lock came): now judged by arrival time (D-66);
-- the switch-over scripts found that a fresh `.env` copied from `.env.example` stopped Django (`COOKIE_SECURE=`), and that a settings error printed the tail of a secret into the logs.
+- the switch-over scripts found that a fresh `.env` copied from `.env.example` stopped Django (`COOKIE_SECURE=`), and that a settings error printed the tail of a secret into the logs;
+- `EXPLAIN ANALYZE` on seeded data found the hourly clean-up reading every answer ever given (100.5 ms); a subquery and an index made it 0.16 ms;
+- a Sentry test caught WebSocket tickets leaving in stack-frame variables; local variables are no longer sent;
+- preparing Cloud Run and Kubernetes found that platform probes (Host = the pod's IP) got 400, and that a Cloud SQL socket in `DATABASE_URL` was ignored.
 
 ## Load test
 
@@ -327,11 +338,14 @@ sequenceDiagram
   - `docker-compose.prod.yml`: nginx with HTTPS (Let's Encrypt), two API instances, Celery, Postgres and Redis without public ports.
   - `deploy/setup_server.sh`: Ubuntu hardening — SSH keys only, ufw 22/80/443, a separate user, Docker, fail2ban.
   - `deploy/deploy.sh`: backup, migrations, start, wait for `/ready`, roll back on failure.
+- **Google Cloud Run** (prepared, not deployed): [docs/CLOUD_GUIDE.md](docs/CLOUD_GUIDE.md) — `deploy/cloudrun/`, a manual deploy workflow with Workload Identity Federation (no keys), Secret Manager, a cost estimate and a platform comparison.
+- **Kubernetes:** [docs/K8S_GUIDE.md](docs/K8S_GUIDE.md) — `k8s/`: 2 web replicas with readiness/liveness probes, worker, Ingress for WebSockets, migrate Job; deployed to kind in CI.
 - **Observability:** [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
   - JSON logs with `request_id` and `game_code`;
-  - `/metrics` for Prometheus: sockets, rooms, answers, latencies, Celery queue;
+  - `/metrics` for Prometheus: sockets, rooms, answers, latencies, Celery queue, readiness;
+  - `docker compose --profile observability up`: Prometheus, five alert rules and a Grafana dashboard;
   - `/health` and `/ready`;
-  - Sentry only when `SENTRY_DSN` is set.
+  - Sentry on the server and in the browser, only when a DSN is set, with tokens and personal data scrubbed.
 
 ## Repository layout
 
@@ -351,8 +365,11 @@ frontend/
   src/zones/         host · play · screen
   e2e/               Playwright tests
 loadtest/            Locust scenario
-deploy/              nginx (scaling demo, production), server and deploy scripts
-docs/                decisions, parity inventory, scaling, load test, deploy, learning guide
+qa/postman/          Postman collection (generated from build_collection.py) for Newman
+k8s/                 Kubernetes manifests (base, migrate job, kind overlay + smoke)
+deploy/              nginx (scaling demo, production), server and deploy scripts,
+                     cloudrun/ (Cloud Run), observability/ (Prometheus, Grafana)
+docs/                decisions, guides (SQL, observability, cloud, k8s, stack), QA plan, learning guide
 scripts/             seed, wake, backup, load test, scaling proof
 ```
 
@@ -368,7 +385,8 @@ scripts/             seed, wake, backup, load test, scaling proof
 
 The project doubles as a learning log in Ukrainian: [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)
 explains the whole system with diagrams and analogies, from Django and Channels to scaling, Celery and
-deployment, and ends with interview questions. The notes from the FastAPI period are in
+deployment, and ends with interview questions. The SQL, observability, QA, cloud and Kubernetes layers are explained the same way in
+[docs/STACK_GUIDE.md](docs/STACK_GUIDE.md). The notes from the FastAPI period are in
 [docs/learning/](docs/learning/README.md). An 8-week algorithms plan tied to this code is in
 [docs/ALGORITHMS_PLAN.md](docs/ALGORITHMS_PLAN.md).
 
