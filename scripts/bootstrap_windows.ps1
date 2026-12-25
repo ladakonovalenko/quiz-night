@@ -245,7 +245,11 @@ if ($Lan -or $LanIp) {
     Write-Host "  IP ноутбука в мережі: $LanIp"
     $makeEnvArgs += @('--lan-ip', $LanIp)
 }
-Invoke-Native $python[0] $makeEnvArgs
+$made = Invoke-Capture $python[0] $makeEnvArgs
+Write-Host "  $($made.Output)"
+if ($made.Code -ne 0) { throw 'scripts/make_env.py не зміг створити .env (повідомлення вище).' }
+# A changed .env reaches running containers only when they are created again.
+$envChanged = $made.Output -match 'created|updated'
 
 if (-not $envExisted) {
     # A database volume from an earlier run was created with another password.
@@ -262,7 +266,9 @@ if (-not $envExisted) {
 
 # ---------------------------------------------------------------- 3-4. start
 Write-Title 'Запуск (перший раз збирає образи й ставить залежності: 5-15 хвилин)'
-Invoke-Native docker @('compose', '--profile', 'web', 'up', '-d', '--build')
+$upArgs = @('compose', '--profile', 'web', 'up', '-d', '--build')
+if ($envChanged) { $upArgs += '--force-recreate' }
+Invoke-Native docker $upArgs
 Wait-Url -Name 'API' -Url 'http://localhost:8000/ready' -Seconds 300
 Wait-Url -Name 'Застосунок' -Url 'http://localhost:5173/' -Seconds 900
 Invoke-Native docker @('compose', 'exec', '-T', 'api', 'python', 'manage.py', 'migrate', '--noinput')
@@ -313,7 +319,8 @@ Write-Host '  Адмінка Django           http://localhost:8000/admin/'
 Write-Host '  API (Swagger)            http://localhost:8000/api/docs'
 Write-Host '  Стан                     http://localhost:8000/health   http://localhost:8000/ready'
 if ($LanIp) {
-    Write-Host "  З телефона в цій Wi-Fi   http://${LanIp}:5173/play"
+    Write-Host "  Ведуча для гри з телефонами (QR веде сюди)   http://${LanIp}:5173/host"
+    Write-Host "  Команди з телефона в цій Wi-Fi              http://${LanIp}:5173/play"
     Write-Host '  Якщо телефон не відкриває: дозволь порт 5173 у брандмауері (docs/QUICKSTART_WINDOWS.md, розділ 7).'
 }
 Write-Host '  Логи: docker compose logs -f api      Зупинити: docker compose --profile web stop'

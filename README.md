@@ -163,21 +163,26 @@ All decisions with their alternatives are in [docs/DECISIONS.md](docs/DECISIONS.
 
 ## Quick start (Windows, PowerShell)
 
-Requirements: Docker Desktop and Node.js ≥ 22.22 (Python 3.12 only for the scripts).
+From a computer with nothing installed: [docs/QUICKSTART_WINDOWS.md](docs/QUICKSTART_WINDOWS.md)
+(Ukrainian, step by step). With Git, Python 3.12, Node.js 22.22+ and Docker Desktop in place, one script
+does the rest: it writes `.env` with fresh secrets, starts everything in Docker, runs the migrations and
+creates your host account (the password is typed hidden) with a demo quiz.
 
 ```powershell
-Copy-Item .env.example .env
-docker compose up --build            # API (migrations run automatically) + Celery + Postgres + Redis
-
-# second terminal
-cd frontend
-npm install
-npm run dev                          # http://localhost:5173
-
-# third terminal: a demo quiz (10 Ukrainian general-knowledge questions)
-pip install httpx
-python scripts/seed.py               # log in as demo@example.com / demo-password-123
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\bootstrap_windows.ps1          # add -Lan to play from phones on the same Wi-Fi
 ```
+
+By hand, the same thing:
+
+```powershell
+py -3.12 scripts/make_env.py               # .env with fresh secrets (never printed)
+docker compose --profile web up -d --build # Postgres, Redis, API, Celery, the app on :5173
+pip install httpx
+python scripts/seed.py                     # demo host demo@example.com / demo-password-123
+```
+
+For development without Docker for the backend (Vite and uvicorn with reload): the guide, "Шлях 2".
 
 | URL | What |
 |---|---|
