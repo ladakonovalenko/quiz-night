@@ -9,7 +9,7 @@
   4. Звіряє хеш main з очікуваним (параметр -ExpectedMain або файл MAIN_HASH.txt поруч із bundle).
   5. Ставить origin на GitHub (нічого не пушить).
   6. Створює .venv, ставить залежності бекенду, npm ci, браузер для Playwright, pre-commit.
-  7. Копіює .env.example у .env, якщо .env ще немає.
+  7. Створює .env з новими секретами (scripts/make_env.py) або доповнює наявний.
 
 .EXAMPLE
   .\scripts\setup_local.ps1 -Bundle $HOME\Downloads\quiz-night.bundle -Target C:\dev\quiz-night
@@ -76,10 +76,10 @@ if ($ExpectedMain) {
 Invoke-Native git @('remote', 'set-url', 'origin', $Remote)
 Write-Host "origin -> $Remote (нічого не запушено)"
 
-if (-not (Test-Path '.env')) {
-    Copy-Item '.env.example' '.env'
-    Write-Host '.env створено з .env.example'
-}
+# .env з новими секретами (scripts/make_env.py; наявний .env лише доповнює, не друкує секретів).
+$pyArgs = @()
+if ($python.Count -gt 1) { $pyArgs = $python[1..($python.Count - 1)] }
+Invoke-Native $python[0] ($pyArgs + @('scripts/make_env.py'))
 
 if ($SkipInstall) { Write-Host 'Встановлення пропущено (-SkipInstall).'; return }
 

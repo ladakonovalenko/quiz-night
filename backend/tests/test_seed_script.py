@@ -34,3 +34,13 @@ def test_a_real_server_takes_the_variable_or_asks() -> None:
     )
     # Given explicitly: used, but still not shown afterwards.
     assert seed.choose_password(url, "given", {}, never_ask) == ("given", False)
+
+
+def test_a_local_api_takes_the_password_from_seed_password_first() -> None:
+    """bootstrap_windows.ps1 asks the host's password hidden and passes it in
+    SEED_PASSWORD: a local seed must use it, not the demo password."""
+    env = {"SEED_PASSWORD": "typed-in-bootstrap"}
+    assert seed.choose_password("http://localhost:8000", None, env, never_ask) == (
+        "typed-in-bootstrap",
+        False,
+    )
