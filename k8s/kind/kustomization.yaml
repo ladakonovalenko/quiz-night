@@ -1,0 +1,22 @@
+# kind (CI and laptop): the base + Postgres/Redis in the cluster + settings for a
+# port-forward on localhost:8080 (k8s/kind/smoke.sh). Secrets are created by smoke.sh
+# with random values; none are in the repository.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../base
+  - deps.yaml
+images:
+  - name: quiz-night
+    newName: quiz-night
+    newTag: kind
+patches:
+  - target: {kind: ConfigMap, name: quiz-night-config}
+    patch: |-
+      - {op: replace, path: /data/ALLOWED_HOSTS, value: "localhost"}
+      - {op: replace, path: /data/FRONTEND_ORIGIN, value: "https://localhost:8080"}
+      - {op: replace, path: /data/DB_POOL_SIZE, value: "3"}
+  - target: {kind: Ingress, name: quiz-night}
+    patch: |-
+      - {op: replace, path: /spec/rules/0/host, value: "quiz.localhost"}
+      - {op: replace, path: /spec/tls/0/hosts/0, value: "quiz.localhost"}

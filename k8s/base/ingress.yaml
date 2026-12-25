@@ -1,0 +1,30 @@
+# HTTPS entry through an Ingress. WebSockets need no special rule; the annotations are
+# for ingress-nginx (timeouts so an open game socket is not cut, cookie affinity).
+# ingress-nginx is retired since March 2026 (no more security fixes): in a new cluster
+# use another controller or the Gateway API (gateway/httproute.yaml, docs/K8S_GUIDE.md);
+# the Ingress object itself is controller-neutral.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: quiz-night
+  namespace: quiz-night
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: 1m
+    # Reconnects of a phone go to the same pod when possible (not required: Redis).
+    nginx.ingress.kubernetes.io/affinity: cookie
+    nginx.ingress.kubernetes.io/session-cookie-name: qn_route
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [quiz.example.com]
+      secretName: quiz-night-tls   # e.g. from cert-manager
+  rules:
+    - host: quiz.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: quiz-night-web, port: {name: http}}

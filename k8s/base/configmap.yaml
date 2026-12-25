@@ -1,0 +1,17 @@
+# Settings that are not secret. Secrets: secret.example.yaml (a template) or your own
+# `kubectl create secret` (docs/K8S_GUIDE.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quiz-night-config
+  namespace: quiz-night
+data:
+  APP_ENV: prod
+  STATE_STORE: redis
+  BACKGROUND_TASKS: celery   # the worker Deployment runs Celery with the beat
+  RUN_MIGRATIONS: "0"        # the migrate Job runs first (k8s/jobs/migrate.yaml)
+  ALLOWED_HOSTS: quiz.example.com
+  FRONTEND_ORIGIN: https://quiz.example.com
+  TRUSTED_PROXY_HOPS: "1"    # the ingress controller appends the client address
+  LOG_FORMAT: json
+  DB_POOL_SIZE: "5"

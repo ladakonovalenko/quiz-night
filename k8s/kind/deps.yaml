@@ -1,0 +1,64 @@
+# kind only: Postgres and Redis inside the cluster, in their own namespace (the official
+# images start as root, which the "restricted" quiz-night namespace refuses). Data is in
+# emptyDir: it disappears with the pod. A real cluster uses managed services.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: quiz-deps
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: postgres, namespace: quiz-deps}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: postgres}}
+  template:
+    metadata: {labels: {app: postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          env:
+            - {name: POSTGRES_USER, value: quiz}
+            - {name: POSTGRES_DB, value: quiz}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgres, key: password}}
+          ports: [{containerPort: 5432}]
+          readinessProbe:
+            exec: {command: [pg_isready, -U, quiz, -d, quiz]}
+            periodSeconds: 3
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+      volumes: [{name: data, emptyDir: {}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: postgres, namespace: quiz-deps}
+spec:
+  selector: {app: postgres}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: redis, namespace: quiz-deps}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: redis}}
+  template:
+    metadata: {labels: {app: redis}}
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          # Live games must never be evicted (as maxmemoryPolicy in render.yaml).
+          args: [--maxmemory-policy, noeviction]
+          ports: [{containerPort: 6379}]
+          readinessProbe:
+            exec: {command: [redis-cli, ping]}
+            periodSeconds: 3
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis, namespace: quiz-deps}
+spec:
+  selector: {app: redis}
+  ports: [{port: 6379}]
