@@ -211,3 +211,22 @@ def test_database_url_with_a_unix_socket_host() -> None:
     assert config["HOST"] == "/cloudsql/proj:europe-west1:quiz-db"
     assert (config["NAME"], config["USER"], config["PASSWORD"]) == ("quiz", "quiz", "p@ss")
     assert "host" not in config["OPTIONS"]  # type: ignore[operator]
+
+
+def test_tests_do_not_depend_on_the_developers_allowed_hosts() -> None:
+    """scripts/make_env.py writes ALLOWED_HOSTS=localhost,127.0.0.1 into a developer's
+    .env; the suite must still pass there (it calls the app as http://test)."""
+    import os
+    import subprocess
+    import sys
+
+    env = {**os.environ, "ALLOWED_HOSTS": "localhost,127.0.0.1"}
+    probe = "tests/api/test_auth.py::test_register_returns_the_host_and_sets_cookies"
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--no-cov", probe],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout[-2000:]

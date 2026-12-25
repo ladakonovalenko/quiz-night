@@ -3,6 +3,11 @@ from common.app_settings import database_config
 from .base import *  # noqa: F403
 from .base import APP
 
+# The test client calls http://test: the developer's own .env (scripts/make_env.py writes
+# ALLOWED_HOSTS=localhost,127.0.0.1) must not make every request a 400. Tests that check
+# the host rules set ALLOWED_HOSTS themselves.
+ALLOWED_HOSTS = ["*"]
+
 # The cheapest bcrypt cost: tests create many hosts.
 APP.bcrypt_rounds = 4
 
