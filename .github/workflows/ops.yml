@@ -45,6 +45,14 @@ jobs:
         run: |
           cp .env.example .env
           docker compose -f docker-compose.prod.yml config --quiet
+          docker compose --profile scaling --profile observability config --quiet
+
+      - name: Prometheus config, alert rules and their unit tests (promtool)
+        run: |
+          docker run --rm -v "$PWD/deploy/observability/prometheus:/p:ro" -w /p/rules \
+            --entrypoint promtool prom/prometheus:v3.17.0 test rules quiz.rules.test.yml
+          docker run --rm -v "$PWD/deploy/observability/prometheus:/p:ro" \
+            --entrypoint promtool prom/prometheus:v3.17.0 check config --syntax-only /p/prometheus.yml
 
       - name: Backend image (multi-stage, non-root)
         run: |

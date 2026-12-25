@@ -689,3 +689,13 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 The leaderboard also exists in raw SQL (`games/sql.py`, a CTE and window functions) as a teaching example and for reports; a test checks it matches the engine row for row. `docs/SQL_GUIDE.md`.
 
 **Alternatives.** Storing `last_activity` on the game (one more column to keep right on every answer); a partial index on open games only (the existing `uq_games_active_code` already serves that filter).
+
+## D-73 · Observability is opt-in: Sentry by DSN, Prometheus and Grafana by compose profile
+
+**Chosen.**
+- Sentry on both sides, each only with its own DSN (`SENTRY_DSN`, `SENTRY_FRONTEND_DSN`). Events are scrubbed before they leave: no bodies, cookies, user, local variables; a header allowlist; tokens and tickets masked. Local variables are off because a test showed the default scrubber, which works by variable name, let a `query` string with `ticket=` through.
+- The browser learns its DSN from a `<meta>` the server writes into `index.html` at serve time, not from a build variable: one image serves any environment, and without the tag `@sentry/react` is never downloaded (a separate chunk behind `import()`).
+- `quiz_ready{check}`: the `/ready` checks as a gauge, so "instance not ready" is an alert rule without a blackbox exporter.
+- Compose profile `observability`: Prometheus (DNS discovery of `api`, `web1`, `web2`), five alert rules with `promtool` unit tests, Grafana with a provisioned datasource and dashboard. Ports bound to 127.0.0.1; the scrape token comes from `.env` at start.
+
+**Alternatives.** Sentry's performance tracing and logs (not needed yet; logs can carry user text). OpenTelemetry + a collector (more moving parts than one app needs). Alertmanager (no channel to send to yet). Grafana Cloud or a hosted Prometheus (an account; see the questions in the stack report).
