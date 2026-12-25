@@ -143,27 +143,100 @@ class RequestIdMiddleware:
             game_code_var.set(code.upper()[:12])
 
 
+# Request parts never sent: the body (passwords at sign-in), cookies (sessions) and every
+# header but a few harmless ones (Authorization, Cookie and X-CSRF-Token carry secrets).
+_SAFE_HEADERS = {"user-agent", "accept", "accept-language", "content-type", "referer", "host"}
+
+
+def release() -> str:
+    """quiz-night@<commit>: Render sets RENDER_GIT_COMMIT; APP_RELEASE overrides it."""
+    import os
+
+    from common import __version__
+
+    explicit = os.environ.get("APP_RELEASE", "").strip()
+    if explicit:
+        return explicit
+    commit = os.environ.get("RENDER_GIT_COMMIT", "").strip()
+    return f"quiz-night@{commit[:12]}" if commit else f"quiz-night@{__version__}"
+
+
+def scrub_event(event: Any, _hint: Any = None) -> Any:
+    """before_send: nothing secret or personal leaves the server."""
+    request = event.get("request")
+    if isinstance(request, dict):
+        request.pop("data", None)
+        request.pop("cookies", None)
+        request.pop("env", None)
+        headers = request.get("headers")
+        if isinstance(headers, dict):
+            request["headers"] = {k: v for k, v in headers.items() if k.lower() in _SAFE_HEADERS}
+        for key in ("url", "query_string"):
+            if isinstance(request.get(key), str):
+                request[key] = redact(request[key])
+    event.pop("user", None)
+    for exception in (event.get("exception") or {}).get("values") or []:
+        if isinstance(exception.get("value"), str):
+            exception["value"] = redact(exception["value"])
+    for key in ("message", "logentry"):
+        entry = event.get(key)
+        if isinstance(entry, str):
+            event[key] = redact(entry)
+        elif isinstance(entry, dict):
+            for part in ("message", "formatted"):
+                if isinstance(entry.get(part), str):
+                    entry[part] = redact(entry[part])
+    breadcrumbs = event.get("breadcrumbs")
+    values = breadcrumbs.get("values") if isinstance(breadcrumbs, dict) else breadcrumbs
+    for crumb in values or []:
+        scrub_breadcrumb(crumb)
+    return event
+
+
+def scrub_breadcrumb(crumb: Any, _hint: Any = None) -> Any:
+    if isinstance(crumb, dict):
+        if isinstance(crumb.get("message"), str):
+            crumb["message"] = redact(crumb["message"])
+        data = crumb.get("data")
+        if isinstance(data, dict):
+            for key, value in list(data.items()):
+                if isinstance(value, str):
+                    data[key] = redact(value)
+    return crumb
+
+
 def init_sentry(app: AppSettings, release: str) -> bool:
-    """Starts Sentry only when SENTRY_DSN is set. Returns whether it did."""
+    """Starts Sentry only when SENTRY_DSN is set. Returns whether it did.
+
+    Django (HTTP), Celery (tasks in the worker) and logging: an ERROR log becomes an
+    event, which is how a failing WebSocket command in a Channels consumer is reported
+    (realtime/consumers.py logs it with logger.exception).
+    """
     if not app.sentry_dsn:
         return False
     import sentry_sdk
-
-    def scrub(event: Any, _hint: Any) -> Any:
-        # Tokens may appear in URLs and messages: mask them before they leave the server.
-        request = event.get("request") or {}
-        if isinstance(request.get("query_string"), str):
-            request["query_string"] = redact(request["query_string"])
-        if isinstance(request.get("url"), str):
-            request["url"] = redact(request["url"])
-        return event
+    from sentry_sdk.integrations.celery import CeleryIntegration
+    from sentry_sdk.integrations.django import DjangoIntegration
+    from sentry_sdk.integrations.logging import LoggingIntegration
 
     sentry_sdk.init(
         dsn=app.sentry_dsn,
         environment=app.app_env,
         release=release,
-        send_default_pii=False,  # no IPs, cookies or user data
+        # send_default_pii / data_collection left unset: the SDK's conservative defaults
+        # (no IPs or user data); scrub_event below removes the rest. send_default_pii is
+        # deprecated in sentry-sdk 2.x and removed in 3.0.
+        max_request_body_size="never",
+        # Frame variables are scrubbed by Sentry only by NAME (token, password…); a
+        # variable like `query` holding "ticket=…" would be sent as is. Off entirely.
+        include_local_variables=False,
         traces_sample_rate=app.sentry_traces_sample_rate,
-        before_send=scrub,
+        integrations=[
+            DjangoIntegration(),
+            CeleryIntegration(monitor_beat_tasks=True),  # alerts if the clean-up stops
+            LoggingIntegration(level=logging.INFO, event_level=logging.ERROR),
+        ],
+        before_send=scrub_event,
+        before_breadcrumb=scrub_breadcrumb,
     )
     return True

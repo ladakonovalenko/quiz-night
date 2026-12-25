@@ -7,6 +7,7 @@ import '@fontsource-variable/unbounded/wght.css'
 import './theme/theme.css'
 import { App } from './App'
 import { detectLang, setLang } from './i18n'
+import { initSentry, reportError } from './lib/sentry'
 import { savedLang } from './lib/storage'
 
 setLang(detectLang(savedLang.get(), navigator.languages ?? [navigator.language]))
@@ -14,7 +15,20 @@ setLang(detectLang(savedLang.get(), navigator.languages ?? [navigator.language])
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('Root element #root not found')
 
-createRoot(rootElement).render(
+// Sentry only when the server put its <meta> into the page (SENTRY_FRONTEND_DSN);
+// otherwise nothing is downloaded. Errors before it is ready are still logged.
+void initSentry().catch((error: unknown) => console.warn('Sentry:', error))
+
+createRoot(rootElement, {
+  onUncaughtError: (error) => {
+    reportError(error)
+    console.error(error)
+  },
+  onRecoverableError: (error) => {
+    reportError(error)
+    console.warn(error)
+  },
+}).render(
   <StrictMode>
     <App />
   </StrictMode>,

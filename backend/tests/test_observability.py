@@ -143,7 +143,7 @@ def test_sentry_starts_with_a_dsn_and_masks_tokens(monkeypatch: pytest.MonkeyPat
     app = AppSettings(_env_file=None, sentry_dsn="https://key@sentry.example/1")  # type: ignore[call-arg]
     assert observability.init_sentry(app, "1.0") is True
     options = calls[0]
-    assert options["send_default_pii"] is False and options["release"] == "1.0"
+    assert not options.get("send_default_pii") and options["release"] == "1.0"
     event = {"request": {"url": "https://x/ws/games/A?token=abc", "query_string": "token=abc"}}
     scrubbed = options["before_send"](event, None)
     assert scrubbed["request"] == {

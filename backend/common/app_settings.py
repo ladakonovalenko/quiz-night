@@ -103,6 +103,9 @@ class AppSettings(BaseSettings):
     log_level: str = "INFO"
     # Errors go to Sentry only when this is set; empty = Sentry is not even imported.
     sentry_dsn: str = ""
+    # Sentry for the browser (a separate project's DSN; public by design). The server
+    # writes it into index.html at serve time, so it is a runtime variable, not a build one.
+    sentry_frontend_dsn: str = ""
     sentry_traces_sample_rate: float = Field(default=0.0, ge=0.0, le=1.0)
     # GET /metrics: empty = open (keep it off the internet: nginx blocks it in prod);
     # set = the scraper must send "Authorization: Bearer <token>".
