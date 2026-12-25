@@ -219,8 +219,15 @@ def test_tests_do_not_depend_on_the_developers_allowed_hosts() -> None:
     import os
     import subprocess
     import sys
+    from urllib.parse import urlsplit, urlunsplit
 
-    env = {**os.environ, "ALLOWED_HOSTS": "localhost,127.0.0.1"}
+    from django.conf import settings
+
+    # Its own database: the child pytest creates and drops test_<name>, and must not
+    # drop this run's test database.
+    url = urlsplit(settings.APP.database_url)
+    own_db = urlunsplit(url._replace(path=url.path.rstrip("/") + "_hosts_probe"))
+    env = {**os.environ, "ALLOWED_HOSTS": "localhost,127.0.0.1", "DATABASE_URL": own_db}
     probe = "tests/api/test_auth.py::test_register_returns_the_host_and_sets_cookies"
     result = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--no-cov", probe],
