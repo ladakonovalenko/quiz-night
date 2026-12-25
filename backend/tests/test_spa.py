@@ -5,6 +5,9 @@ GET that is not an API path gets index.html, so /host/games/5 or /play/K7MP4Q wo
 reload. Without FRONTEND_DIST nothing changes: unknown paths are a JSON 404.
 """
 
+import html
+import json
+import re
 from pathlib import Path
 
 import pytest
@@ -81,3 +84,55 @@ def test_the_app_gets_its_security_headers(dist: Path) -> None:
     assert response["X-Frame-Options"] == "DENY"
     assert response["X-Content-Type-Options"] == "nosniff"
     assert response["Permissions-Policy"] == "camera=(), microphone=(), geolocation=()"
+
+
+# ---------- Sentry in the browser (SENTRY_FRONTEND_DSN) ----------
+
+
+def _body(response: object) -> str:
+    content = getattr(response, "content", None)
+    if content is None:
+        content = b"".join(response.streaming_content)  # type: ignore[attr-defined]
+    return content.decode()
+
+
+@pytest.mark.django_db
+def test_without_a_frontend_dsn_the_page_is_untouched(dist: Path) -> None:
+    response = Client().get("/host")
+    assert "quiz-sentry" not in _body(response)
+    assert "sentry" not in response["Content-Security-Policy"]
+
+
+@pytest.mark.django_db
+def test_a_frontend_dsn_goes_into_the_page_and_the_csp(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The DSN is a Render variable, not a build argument: the server writes it into
+    index.html, and lets the browser send events to that host (connect-src)."""
+    monkeypatch.setattr(
+        settings.APP, "sentry_frontend_dsn", "https://pub123@o42.ingest.sentry.io/7"
+    )
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "0aa55fc0123456789")
+    response = Client().get("/play/K7MP4Q")
+    body = _body(response)
+    match = re.search(r'<meta name="quiz-sentry" content="([^"]*)">', body)
+    assert match, body
+    assert json.loads(html.unescape(match.group(1))) == {
+        "dsn": "https://pub123@o42.ingest.sentry.io/7",
+        "release": "quiz-night@0aa55fc01234",
+        "environment": settings.APP.app_env,
+    }
+    assert "https://o42.ingest.sentry.io" in response["Content-Security-Policy"]
+    # Other files are served as they are.
+    assert "quiz-sentry" not in _body(Client().get("/assets/app-1a2b.js"))
+
+
+@pytest.mark.django_db
+def test_a_dsn_cannot_break_out_of_the_meta_tag(
+    dist: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        settings.APP, "sentry_frontend_dsn", 'https://k@o1.ingest.sentry.io/1"><script>x</script>'
+    )
+    body = _body(Client().get("/"))
+    assert "<script>x</script>" not in body

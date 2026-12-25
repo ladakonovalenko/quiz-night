@@ -5,9 +5,8 @@ from pathlib import Path
 
 from corsheaders.defaults import default_headers as default_cors_headers
 
-from common import __version__
 from common.app_settings import database_config, get_app_settings
-from common.observability import init_sentry, logging_config
+from common.observability import init_sentry, logging_config, release
 
 APP = get_app_settings()
 BASE_DIR = Path(__file__).resolve().parents[2]
@@ -169,4 +168,4 @@ CELERY_BEAT_SCHEDULE = {
 LOGGING = logging_config(APP)  # text or JSON lines with request_id and game_code
 
 # Sentry only with SENTRY_DSN (otherwise not even imported).
-SENTRY_ENABLED = init_sentry(APP, release=__version__)
+SENTRY_ENABLED = init_sentry(APP, release=release())
