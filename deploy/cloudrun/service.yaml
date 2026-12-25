@@ -1,0 +1,82 @@
+# Cloud Run service (Knative YAML). A template: the deploy workflow fills ${...} with
+# envsubst from repository variables, then `gcloud run services replace`. Nothing secret
+# here: secrets are Secret Manager references, read by the runtime service account.
+# Reasoning and costs: docs/CLOUD_GUIDE.md.
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: quiz-night
+  labels:
+    app: quiz-night
+spec:
+  template:
+    metadata:
+      annotations:
+        # 0 between game nights (no cost); a game warms it with scripts/wake.py. Set
+        # minScale to 1 for the evening if the first cold start (~seconds) matters.
+        autoscaling.knative.dev/minScale: "0"
+        # Live games are in Redis and messages go through Redis pub/sub, so instances
+        # are interchangeable; 3 caps the bill and the database connections (3 × 5).
+        autoscaling.knative.dev/maxScale: "3"
+        # Instance-based billing: CPU stays on between requests. Needed because the
+        # question timers and BACKGROUND_TASKS=inline run outside any HTTP request.
+        run.googleapis.com/cpu-throttling: "false"
+        run.googleapis.com/startup-cpu-boost: "true"
+        # Reconnects of a phone go back to the same instance when possible (best
+        # effort; correctness never depends on it).
+        run.googleapis.com/sessionAffinity: "true"
+        # Cloud SQL through the built-in connector: a Unix socket in /cloudsql.
+        run.googleapis.com/cloudsql-instances: ${CLOUDSQL_INSTANCE}
+    spec:
+      serviceAccountName: ${RUNTIME_SA}
+      # A WebSocket is one long HTTP request: it ends at this timeout (max 3600 s) and
+      # the phone reconnects on its own (tested: e2e resilience, reconnect storm).
+      timeoutSeconds: 3600
+      containerConcurrency: 250
+      containers:
+        - image: ${IMAGE}
+          ports:
+            - name: http1
+              containerPort: 8000
+          resources:
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - {name: APP_ENV, value: prod}
+            - {name: STATE_STORE, value: redis}
+            - {name: BACKGROUND_TASKS, value: inline}
+            - {name: RUN_MIGRATIONS, value: "0"}   # the migrate job runs first
+            - {name: ALLOWED_HOSTS, value: "${APP_HOST}"}
+            - {name: FRONTEND_ORIGIN, value: "https://${APP_HOST}"}
+            # Google's front end appends the client address to X-Forwarded-For.
+            - {name: TRUSTED_PROXY_HOPS, value: "1"}
+            - {name: LOG_FORMAT, value: json}
+            - {name: DB_POOL_SIZE, value: "5"}
+            - {name: INSTANCE_NAME, value: cloudrun}
+            - {name: APP_RELEASE, value: "quiz-night@${RELEASE}"}   # Sentry release
+            - name: JWT_SECRET
+              valueFrom: {secretKeyRef: {name: quiz-jwt-secret, key: latest}}
+            - name: DJANGO_SECRET_KEY
+              valueFrom: {secretKeyRef: {name: quiz-django-secret-key, key: latest}}
+            - name: DATABASE_URL
+              valueFrom: {secretKeyRef: {name: quiz-database-url, key: latest}}
+            - name: REDIS_URL
+              valueFrom: {secretKeyRef: {name: quiz-redis-url, key: latest}}
+            - name: METRICS_TOKEN
+              valueFrom: {secretKeyRef: {name: quiz-metrics-token, key: latest}}
+          # Started = the database and Redis answer (/ready); a revision that cannot
+          # reach them never receives traffic. Alive = the process answers (/health).
+          startupProbe:
+            httpGet: {path: /ready, port: 8000}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 30
+            timeoutSeconds: 3
+            failureThreshold: 3
+  traffic:
+    - percent: 100
+      latestRevision: true
