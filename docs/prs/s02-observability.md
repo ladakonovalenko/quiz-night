@@ -23,6 +23,6 @@
 - **Observed under load (not changed here):** `join` p95 ≈ 1.7 s for 150 joins at 50/s;
   `submit_answer` waits on the game lock in the end-of-question burst (p95 ≈ 3 s, all
   accepted). Recorded in `docs/OBSERVABILITY.md`.
-- **Found, not fixed:** `scripts/load_test.py` still expects the FastAPI `access_token`
+- **Found, not fixed here (removed in a follow-up commit):** the old asyncio load script still expected the FastAPI `access_token`
   response and fails on the Django API; Locust (`loadtest/`) is the working tool.
 - D-73.

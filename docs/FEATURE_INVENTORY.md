@@ -144,7 +144,7 @@
 | ID | Функція | Паритет |
 |---|---|---|
 | I-01 | `scripts/seed.py` — демо-ведучий і квіз (ідемпотентно) | ✅ `backend/tests/ws/test_seed.py::test_seed_twice_keeps_one_quiz`; `backend/tests/ws/test_seed.py::test_demo_quiz_plays_from_lobby_to_podium` |
-| I-02 | `scripts/load_test.py` — N команд відповідають в останні секунди | ✅ `scripts/load_test.py` без змін; поруч — Locust `loadtest/locustfile.py`, прогони в `docs/LOAD_TEST.md` |
+| I-02 | навантажувальний тест — N команд відповідають в останні секунди | ✅ замінено Locust `loadtest/locustfile.py` (той самий сценарій і ті самі виміри, плюс шторм перепідключень); asyncio-скрипт видалено 25.12.2026; прогони в `docs/LOAD_TEST.md` |
 | I-03 | `scripts/wake.py`, `scripts/backup.py` | ✅ `backend/tests/test_ops_scripts.py::test_wake_waits_through_a_sleeping_service`; `backend/tests/test_ops_scripts.py::test_rotate_keeps_the_newest_copies` |
 | I-04 | Docker Compose: api + postgres + redis; Dockerfile без root з HEALTHCHECK | ✅ `backend/tests/test_deploy_files.py::test_backend_image_is_multi_stage_and_not_root`; `backend/tests/test_deploy_files.py::test_only_nginx_is_reachable_from_outside` |
 | I-05 | CI: ruff, mypy, pytest з `REQUIRE_REDIS=1` і порогом покриття 95 %; фронтенд typecheck, lint, vitest, build | ✅ `.github/workflows/backend.yml`, `frontend.yml`, `e2e.yml`, `ops.yml` (локально прогнано всі кроки, крім Docker; на GitHub ще не запускались) |
