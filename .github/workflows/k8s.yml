@@ -1,0 +1,50 @@
+name: Kubernetes (kind)
+
+# The manifests in k8s/ on a real (throw-away) cluster: kind in the runner, the
+# production image, Postgres and Redis inside the cluster, migrations as a Job, two web
+# pods and the worker, then one full game through the Service (k8s/kind/smoke.sh).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: k8s-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Tools (smoke client, kind)
+        run: |
+          pip install httpx websockets
+          curl -fsSLo /usr/local/bin/kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          chmod +x /usr/local/bin/kind
+          kind version
+          kubectl version --client
+
+      - name: Manifests are valid (kubeconform, strict)
+        run: |
+          curl -fsSL https://github.com/yannh/kubeconform/releases/download/v0.8.0/kubeconform-linux-amd64.tar.gz | tar xz -C /tmp
+          kubectl kustomize k8s/base > /tmp/base.yaml
+          kubectl kustomize k8s/kind > /tmp/kind.yaml
+          /tmp/kubeconform -strict -summary /tmp/base.yaml /tmp/kind.yaml k8s/jobs/migrate.yaml k8s/secret.example.yaml
+
+      - name: Deploy to kind and play a game
+        run: sh k8s/kind/smoke.sh
+
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get all -A || true
+          kubectl -n quiz-night describe pods || true
+          kubectl -n quiz-night logs -l app.kubernetes.io/name=quiz-night --tail=200 --all-containers || true
+          kubectl -n quiz-night logs job/quiz-night-migrate || true

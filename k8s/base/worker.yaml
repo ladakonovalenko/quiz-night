@@ -1,0 +1,38 @@
+# Celery: reports after games and the hourly clean-up. ONE replica with the beat inside
+# (-B): two beats would queue periodic tasks twice. Not behind a Service: no traffic in.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quiz-night-worker
+  namespace: quiz-night
+  labels: {app.kubernetes.io/name: quiz-night, app.kubernetes.io/component: worker}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}   # never two beats, even during a rollout
+  selector:
+    matchLabels: {app.kubernetes.io/name: quiz-night, app.kubernetes.io/component: worker}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: quiz-night, app.kubernetes.io/component: worker}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: worker
+          image: quiz-night:latest
+          imagePullPolicy: IfNotPresent
+          command: [celery, -A, config, worker, -B, -Q, quiz, --loglevel=info,
+                    --concurrency=2, --schedule, /tmp/celerybeat-schedule]
+          envFrom:
+            - configMapRef: {name: quiz-night-config}
+            - secretRef: {name: quiz-night-secrets}
+          env:
+            - {name: INSTANCE_NAME, value: worker}
+          resources:
+            requests: {cpu: 100m, memory: 192Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
