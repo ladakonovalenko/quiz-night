@@ -36,6 +36,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "common.probes.ProbeHostMiddleware",  # kubelet / Cloud Run probes call by IP
     "common.api_prefix.ApiPrefixMiddleware",  # /api/auth/login -> /auth/login (S-08)
     "common.observability.RequestIdMiddleware",  # every later log line has the id
     "common.metrics.HttpMetricsMiddleware",

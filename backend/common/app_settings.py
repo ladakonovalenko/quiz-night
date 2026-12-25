@@ -212,7 +212,8 @@ def database_config(url: str, pool_size: int = 0, timeout: float = 3.0) -> dict[
         "NAME": unquote(parts.path.lstrip("/")),
         "USER": unquote(parts.username or ""),
         "PASSWORD": unquote(parts.password or ""),
-        "HOST": parts.hostname or "",
+        # ?host=/cloudsql/<instance>: a Unix socket directory (Cloud SQL on Cloud Run).
+        "HOST": parts.hostname or query.get("host", ""),
         "PORT": str(parts.port or 5432),
         "OPTIONS": options,
         "CONN_MAX_AGE": 0,  # required with the pool; see the docstring without it
