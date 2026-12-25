@@ -1,7 +1,8 @@
 # Local development: Django API + Celery + Postgres + Redis.
-# The frontend runs separately:  cd frontend; npm run dev
+# The frontend runs separately (cd frontend; npm run dev) or in Docker too (profile "web").
 #
 #   docker compose up --build                         # API on http://localhost:8000
+#   docker compose --profile web up --build           # + the app on http://localhost:5173
 #   docker compose --profile scaling up --build       # + two instances behind nginx on :8080
 #   docker compose --profile observability up --build # + Prometheus :9090, Grafana :3000
 #
@@ -65,6 +66,40 @@ services:
         required: false
     environment: *dev-env
     depends_on: *depends
+
+  # The app (Vite dev server) in Docker, for running everything with one command
+  # (docs/QUICKSTART_WINDOWS.md). Same as `npm run dev`: /api and /ws are proxied to the
+  # api service. node_modules live in a volume, so the folder on Windows is not touched
+  # and `npm ci` runs again only when package-lock.json changes.
+  frontend:
+    profiles: ["web"]
+    image: node:22-alpine
+    working_dir: /app
+    command:
+      - sh
+      - -c
+      - >-
+        lock="$$(sha256sum package-lock.json | cut -d' ' -f1)";
+        if [ "$$(cat node_modules/.lock-sha256 2>/dev/null)" != "$$lock" ]; then
+        npm ci --no-audit --no-fund && echo "$$lock" > node_modules/.lock-sha256 || exit 1;
+        fi;
+        exec npx vite --host 0.0.0.0 --port 5173 --strictPort
+    environment:
+      VITE_PROXY_TARGET: http://api:8000
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+      - frontend-node-modules:/app/node_modules
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5173/"]
+      interval: 10s
+      timeout: 3s
+      start_period: 180s
+      retries: 3
 
   # Two instances behind nginx: the scaling demo (docs/SCALING.md).
   # API on http://localhost:8080 (round-robin over web1 and web2).
@@ -172,5 +207,6 @@ services:
 
 volumes:
   postgres-data:
+  frontend-node-modules:
   prometheus-data:
   grafana-data:

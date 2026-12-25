@@ -171,15 +171,16 @@ DEMO_PASSWORD = "demo-password-123"
 def choose_password(
     api: str, given: str | None, environ: Mapping[str, str], ask: Callable[[str], str]
 ) -> tuple[str, bool]:
-    """(password, may it be printed). The demo password only for a local API; for a real
-    server SEED_PASSWORD or a hidden prompt, so it is not in the shell history."""
+    """(password, may it be printed). --password, else SEED_PASSWORD (bootstrap_windows.ps1
+    puts the hidden input there), else the demo password for a local API, else a hidden
+    prompt: a real server's password never goes into the shell history."""
     if given:
         return given, False
+    if environ.get("SEED_PASSWORD"):
+        return environ["SEED_PASSWORD"], False
     host = urlsplit(api).hostname or ""
     if host in {"localhost", "127.0.0.1"}:
         return DEMO_PASSWORD, True
-    if environ.get("SEED_PASSWORD"):
-        return environ["SEED_PASSWORD"], False
     return ask("Password for the host (hidden): "), False
 
 
