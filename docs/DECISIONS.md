@@ -679,3 +679,13 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 **Alternatives.** A paid worker (≈ the price of a small instance, for one hourly job and a CSV per game); Render cron jobs (also no free plan, and a separate service to keep in sync); no clean-up (abandoned lobbies stay "in progress" forever).
 
 **Switch-over on free plans.** One free Postgres and one free Key Value per workspace: plan A deletes the old ones after the backup and imports from the dump (`predeploy.ps1 -Import -Dump`), with rollback by restoring the dump into a new database (`predeploy.ps1 -Restore`); plan B keeps the old database and imports from it directly. `docs/DEPLOY_CHECKLIST.md`.
+
+## D-72 · Indexes follow measured plans; the clean-up reads one index entry per open game
+
+**Chosen.** `manage.py bench_seed` (715 200 answers) and `manage.py explain_queries` show the real plans of the app's key querysets. Two changes came out of them, each with a test that reads the plan (`tests/test_query_plans.py`):
+- `ix_answers_game_submitted (game_id, submitted_at DESC)` + the clean-up's last activity as a correlated subquery instead of `JOIN … MAX`: 100.5 → 0.16 ms (median of 7); it no longer reads every answer ever given.
+- `ix_games_host_created (host_id, created_at DESC, id DESC)` replaces the plain `host_id` index: the host's game list is read in order, no sort (0.245 → 0.040 ms for 300 games).
+
+The leaderboard also exists in raw SQL (`games/sql.py`, a CTE and window functions) as a teaching example and for reports; a test checks it matches the engine row for row. `docs/SQL_GUIDE.md`.
+
+**Alternatives.** Storing `last_activity` on the game (one more column to keep right on every answer); a partial index on open games only (the existing `uq_games_active_code` already serves that filter).

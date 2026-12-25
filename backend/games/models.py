@@ -28,8 +28,9 @@ PHASES = (
 class Game(models.Model):
     # PROTECT: a quiz with games cannot be deleted (answers point to its questions).
     quiz = models.ForeignKey("quizzes.Quiz", on_delete=models.PROTECT, related_name="games")
+    # No separate index on host_id: ix_games_host_created below starts with it.
     host = models.ForeignKey(
-        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="games"
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="games", db_index=False
     )
     code = models.CharField(max_length=limits.GAME_CODE_LENGTH)
     screen_token_hash = models.CharField(max_length=64)
@@ -78,7 +79,11 @@ class Game(models.Model):
         ]
         # Every WebSocket connection looks a game up by code, finished games included,
         # so the partial unique index above cannot serve it.
-        indexes = [models.Index(fields=["code"], name="ix_games_code")]
+        indexes = [
+            models.Index(fields=["code"], name="ix_games_code"),
+            # The host's games, newest first (GET /games): read in order, no sort step.
+            models.Index(fields=["host", "-created_at", "-id"], name="ix_games_host_created"),
+        ]
 
     def __str__(self) -> str:
         return f"{self.code} ({self.status})"
@@ -132,6 +137,11 @@ class Answer(models.Model):
             models.UniqueConstraint(
                 fields=["game", "question", "team"], name="uq_answers_game_question_team"
             )
+        ]
+        indexes = [
+            # The last answer of one game (clean-up of stale games): one index probe
+            # instead of reading every answer of every game (docs/SQL_GUIDE.md).
+            models.Index(fields=["game", "-submitted_at"], name="ix_answers_game_submitted"),
         ]
 
     def __str__(self) -> str:

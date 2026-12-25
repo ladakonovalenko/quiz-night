@@ -5,16 +5,16 @@ crash with acks_late) gives the same result as running it once.
 """
 
 import logging
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from celery import shared_task
 from django.conf import settings
 from django.db import OperationalError, transaction
-from django.db.models import Max, Q
+from django.db.models import OuterRef, Q, QuerySet, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from games.models import Game, GameReport, GameStatus
+from games.models import Answer, Game, GameReport, GameStatus
 from games.reports import game_csv
 
 logger = logging.getLogger(__name__)
@@ -67,6 +67,37 @@ def schedule_report(game_id: int) -> None:
     transaction.on_commit(enqueue)
 
 
+def stale_games(now: datetime) -> QuerySet[Game]:
+    """Open games nobody touched for too long: a lobby older than STALE_LOBBY_HOURS, a game
+    whose last answer (or question, start, creation) is older than STALE_GAME_HOURS.
+
+    The last answer is a subquery per open game, served by ix_answers_game_submitted.
+    A JOIN + MAX over answers read every answer of every game ever played (107 ms on
+    715 200 answers; docs/SQL_GUIDE.md).
+    """
+    app = settings.APP
+    last_answer = (
+        Answer.objects.filter(game_id=OuterRef("pk"))
+        .order_by("-submitted_at")
+        .values("submitted_at")[:1]
+    )
+    return (
+        Game.objects.exclude(status=GameStatus.FINISHED)
+        .annotate(
+            last_activity=Coalesce(
+                Subquery(last_answer), "question_started_at", "started_at", "created_at"
+            )
+        )
+        .filter(
+            Q(status=GameStatus.LOBBY, created_at__lt=now - timedelta(hours=app.stale_lobby_hours))
+            | Q(
+                status=GameStatus.IN_PROGRESS,
+                last_activity__lt=now - timedelta(hours=app.stale_game_hours),
+            )
+        )
+    )
+
+
 @shared_task(name="games.tasks.finish_stale_games", **RETRY)
 def finish_stale_games() -> int:
     """Finishes games abandoned in the lobby or in the middle (Celery beat, hourly).
@@ -76,22 +107,8 @@ def finish_stale_games() -> int:
     goes up, so a server that still holds the old live state cannot write over it, and
     the live state in Redis is dropped. Returns how many games were finished.
     """
-    app = settings.APP
     now = timezone.now()
-    lobby_before = now - timedelta(hours=app.stale_lobby_hours)
-    game_before = now - timedelta(hours=app.stale_game_hours)
-    stale = (
-        Game.objects.exclude(status=GameStatus.FINISHED)
-        .annotate(
-            last_activity=Coalesce(
-                Max("answers__submitted_at"), "question_started_at", "started_at", "created_at"
-            )
-        )
-        .filter(
-            Q(status=GameStatus.LOBBY, created_at__lt=lobby_before)
-            | Q(status=GameStatus.IN_PROGRESS, last_activity__lt=game_before)
-        )
-    )
+    stale = stale_games(now)
     finished = 0
     for game in stale:
         with transaction.atomic():
