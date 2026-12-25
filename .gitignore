@@ -40,6 +40,11 @@ backups/
 # Playwright
 frontend/test-results/
 frontend/playwright-report/
+frontend/allure-results/
+frontend/allure-report/
+backend/allure-results/
+allure-report/
+newman/
 frontend/blob-report/
 
 # Server-side deploy state (deploy/deploy.sh)

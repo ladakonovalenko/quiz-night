@@ -8,6 +8,8 @@ import { defineConfig, devices } from '@playwright/test'
  *   E2E_PREVIEW  the production build (default http://localhost:4173; built and served by
  *                `vite preview` here): the PWA test needs the real service worker
  *
+ *   ALLURE=1     also write Allure results to allure-results/ (always on in CI)
+ *
  * The backend must be started separately (see docs/prs/08-e2e-load.md and the CI workflow).
  */
 const WEB = process.env.E2E_WEB ?? 'http://localhost:5173'
@@ -21,7 +23,15 @@ export default defineConfig({
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   forbidOnly: !!process.env.CI,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  // Allure (CI, or ALLURE=1 locally): steps from the Page Objects, screenshots and
+  // attachments; `npx allure generate allure-results` makes the HTML report.
+  reporter: [
+    ['list'],
+    ...(process.env.CI ? ([['html', { open: 'never' }]] as const) : []),
+    ...(process.env.CI || process.env.ALLURE
+      ? ([['allure-playwright', { resultsDir: 'allure-results', environmentInfo: { app: 'Quiz Night', zone: 'e2e' } }]] as const)
+      : []),
+  ],
   use: {
     baseURL: WEB,
     // Kept only when a test fails: what CI uploads as artifacts.

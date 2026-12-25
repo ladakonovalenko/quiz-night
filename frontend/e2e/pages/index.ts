@@ -1,0 +1,5 @@
+export { HostGamePage } from './HostGamePage'
+export { HostHomePage } from './HostHomePage'
+export { LoginPage } from './LoginPage'
+export { ScreenPage } from './ScreenPage'
+export { TeamPhonePage } from './TeamPhonePage'
