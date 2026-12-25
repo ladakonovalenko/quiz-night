@@ -443,6 +443,19 @@ flowchart TB
 
 Простіший варіант — один сервіс Render з `render.yaml` (застосунок, API і WebSocket разом, D-68): `docs/deploy.md` і покроково `docs/DEPLOY_CHECKLIST.md`.
 
+### 11.1. Добудова стеку (грудень 2026)
+
+Пʼять гілок `stack/01`–`05` додали те, про що питають на співбесідах. Усе пояснено в
+одному місці простими словами: **[STACK_GUIDE.md](STACK_GUIDE.md)**. Детальніше:
+
+| Тема | Що зроблено | Документ |
+|---|---|---|
+| SQL | `EXPLAIN ANALYZE` на 715 200 відповідях, два індекси, рейтинг на CTE і віконних функціях | [SQL_GUIDE.md](SQL_GUIDE.md) |
+| Спостережуваність | Sentry на сервері й у браузері без персональних даних; Prometheus, Grafana, 5 алертів | [OBSERVABILITY.md](OBSERVABILITY.md) |
+| QA | Page Object, Allure, Postman/Newman, тест-план і 20 тест-кейсів | [qa/TEST_PLAN.md](qa/TEST_PLAN.md) |
+| Хмара | Cloud Run без ключів (WIF), Secret Manager, оцінка вартості | [CLOUD_GUIDE.md](CLOUD_GUIDE.md) |
+| Kubernetes | маніфести, проби, Job міграцій, kind у CI | [K8S_GUIDE.md](K8S_GUIDE.md) |
+
 ---
 
 ## 12. Git-процес: гілки, PR, Conventional Commits
@@ -597,6 +610,17 @@ ssh quiz@SERVER_IP                                       # у НОВОМУ ві�
 ### 13.6. Sentry (необов'язково)
 
 sentry.io → Create Project → Django → скопіюй DSN → додай `SENTRY_DSN=...` у `.env` на сервері (або в Render) → перезапуск. Без DSN Sentry вимкнений повністю.
+
+### 13.6a. Добудова стеку: твої кроки
+
+- **Скріншоти Grafana:** `.\scripts\observability_demo.ps1 -Load`, потім збережи
+  `docs/img/grafana-dashboard.png` і `docs/img/grafana-latency.png` (тут Grafana недоступна).
+- **Sentry для браузера (необовʼязково):** окремий проєкт у Sentry → його DSN у
+  `SENTRY_FRONTEND_DSN` (Render → Environment). Порожньо = вимкнено.
+- **Google Cloud (необовʼязково):** проєкт, платіжний акаунт, бюджет з алертом, потім
+  `deploy/cloudrun/setup.sh` і workflow «Deploy to Cloud Run» — покроково в
+  [CLOUD_GUIDE.md](CLOUD_GUIDE.md), розділ 7.
+- **Kubernetes:** нічого робити не треба, kind запускається в CI після `git push`.
 
 ### 13.7. Прибрати за собою
 
