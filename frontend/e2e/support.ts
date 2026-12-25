@@ -1,8 +1,9 @@
 /**
  * Helpers for the e2e tests: a fresh host + quiz + game through the REST API, and browser
  * contexts for the three roles (host on a laptop, teams on phones, the room screen).
+ * What a person does on a page lives in the Page Objects (./pages).
  */
-import { devices, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { devices, type Browser, type BrowserContext, type Page } from '@playwright/test'
 
 export const API = process.env.E2E_API ?? 'http://localhost:8000'
 export const WEB = process.env.E2E_WEB ?? 'http://localhost:5173'
@@ -128,38 +129,6 @@ export async function signInContext(ctx: BrowserContext, cookies: HostCookies): 
   ])
 }
 
-/** The host's game page, signed in with cookies. */
-export async function openHost(ctx: BrowserContext, setup: GameSetup): Promise<Page> {
-  await signInContext(ctx, setup.hostCookies)
-  await ctx.addInitScript(
-    ([gameId, screenToken]) => {
-      localStorage.setItem(`quiz-night:screen-token:${gameId}`, JSON.stringify(screenToken))
-    },
-    [setup.gameId, setup.screenToken] as const,
-  )
-  const page = await ctx.newPage()
-  await page.goto(`/host/games/${setup.gameId}`)
-  await expect(page.getByText(setup.code).first()).toBeVisible()
-  return page
-}
-
-/** A team joins on its phone through the join form. */
-export async function joinTeam(ctx: BrowserContext, code: string, name: string): Promise<Page> {
-  const page = await ctx.newPage()
-  await page.goto(`/play/${code}`)
-  await page.getByLabel('Team name').fill(name)
-  await page.getByRole('button', { name: 'Join' }).click()
-  await expect(page.getByText("You're in! Waiting for the start…")).toBeVisible()
-  return page
-}
-
-export async function openScreen(ctx: BrowserContext, setup: GameSetup): Promise<Page> {
-  const page = await ctx.newPage()
-  await page.goto(`/screen/${setup.code}#t=${encodeURIComponent(setup.screenToken)}&f=projector`)
-  await expect(page.getByText(setup.code).first()).toBeVisible()
-  return page
-}
-
 /** Every WebSocket frame the page receives, as text (to check what the server sends to whom). */
 export function recordFrames(page: Page): string[] {
   const frames: string[] = []
@@ -167,17 +136,4 @@ export function recordFrames(page: Page): string[] {
     ws.on('framereceived', ({ payload }) => frames.push(typeof payload === 'string' ? payload : payload.toString()))
   })
   return frames
-}
-
-export async function answer(phone: Page, text: string): Promise<void> {
-  await phone.getByLabel('Your answer').fill(text)
-  await phone.getByRole('button', { name: 'Send' }).click()
-  await expect(phone.getByText('Answer received ✓')).toBeVisible()
-}
-
-/** Review: accept the groups whose answer is in `accepted`, reject the others. */
-export async function judge(host: Page, accepted: string[], rejected: string[]): Promise<void> {
-  for (const text of accepted) await host.getByRole('button', { name: `Accept: “${text}”`, exact: true }).click()
-  for (const text of rejected) await host.getByRole('button', { name: `Reject: “${text}”`, exact: true }).click()
-  await expect(host.getByText('All groups reviewed')).toBeVisible()
 }

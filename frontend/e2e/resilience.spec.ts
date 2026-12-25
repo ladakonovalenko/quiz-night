@@ -1,31 +1,37 @@
 import { expect, test } from '@playwright/test'
 
-import { API, answer, hostContext, joinTeam, openHost, phoneContext, setUpGame } from './support'
+import { HostGamePage, TeamPhonePage } from './pages'
+import { API, hostContext, phoneContext, setUpGame } from './support'
 
 test('a phone that loses the network and reloads keeps its team and its answer', async ({ browser }) => {
   const setup = await setUpGame([{ text: 'Longest river in Ukraine?', correct_answer: 'Dnipro', answer_time_sec: 60 }])
-  const host = await openHost(await hostContext(browser), setup)
+  const host = await HostGamePage.open(await hostContext(browser), setup)
   const phoneCtx = await phoneContext(browser)
-  const phone = await joinTeam(phoneCtx, setup.code, 'Owls')
+  const phone = await (await TeamPhonePage.create(phoneCtx)).join(setup.code, 'Owls')
 
-  await host.getByRole('button', { name: /Start game/ }).click()
-  await expect(phone.getByLabel('Your answer')).toBeVisible()
+  await host.start()
+  await phone.expectQuestion()
 
   // Offline: the answer waits in the queue and goes out when the network is back.
-  await phoneCtx.setOffline(true)
-  await expect(phone.getByText('No connection. Reconnecting…')).toBeVisible()
-  await phone.getByLabel('Your answer').fill('Dnipro')
-  await phone.getByRole('button', { name: 'Send' }).click()
-  await expect(phone.getByText(/is queued and will be sent/)).toBeVisible()
-  await phoneCtx.setOffline(false)
-  await expect(phone.getByText('Answer received ✓')).toBeVisible({ timeout: 20_000 })
-  await expect(host.getByText('1 of 1 answered')).toBeVisible()
+  await test.step('The phone loses the network and queues its answer', async () => {
+    await phoneCtx.setOffline(true)
+    await expect(phone.offline).toBeVisible()
+    await phone.type('Dnipro')
+    await expect(phone.queued).toBeVisible()
+  })
+  await test.step('The network is back: the queued answer is delivered', async () => {
+    await phoneCtx.setOffline(false)
+    await expect(phone.received).toBeVisible({ timeout: 20_000 })
+    await host.expectAnswered(1, 1)
+  })
 
   // A reload (or a closed browser) restores the same team from its stored token:
   // the snapshot after reconnecting still has the answer.
-  await phone.reload()
-  await expect(phone.getByText('Answer received ✓')).toBeVisible()
-  await expect(host.getByText('1 of 1 answered')).toBeVisible()
+  await test.step('A reload keeps the team and its answer', async () => {
+    await phone.page.reload()
+    await expect(phone.received).toBeVisible()
+    await host.expectAnswered(1, 1)
+  })
   const teams = await fetch(`${API}/games/${setup.gameId}/teams`, {
     headers: { Authorization: `Bearer ${setup.hostToken}` },
   }).then((r) => r.json() as Promise<{ name: string }[]>)
@@ -34,17 +40,17 @@ test('a phone that loses the network and reloads keeps its team and its answer',
 
 test('a late answer is refused by the server, not only hidden by the page', async ({ browser }) => {
   const setup = await setUpGame([{ text: 'Capital of Ukraine?', correct_answer: 'Kyiv', answer_time_sec: 5 }])
-  const host = await openHost(await hostContext(browser), setup)
-  const phone = await joinTeam(await phoneContext(browser), setup.code, 'Beavers')
+  const host = await HostGamePage.open(await hostContext(browser), setup)
+  const phone = await (await TeamPhonePage.create(await phoneContext(browser))).join(setup.code, 'Beavers')
 
-  await host.getByRole('button', { name: /Start game/ }).click()
-  await answer(phone, 'Lviv')
+  await host.start()
+  await phone.answer('Lviv')
   // The server's timer closes the question; the phone shows it and hides the form.
-  await expect(phone.getByText("Time's up!")).toBeVisible({ timeout: 15_000 })
-  await expect(phone.getByLabel('Your answer')).toHaveCount(0)
+  await expect(phone.timeUp).toBeVisible({ timeout: 15_000 })
+  await expect(phone.answerField).toHaveCount(0)
 
   // A script with the team's own token tries anyway, straight over the WebSocket.
-  const reply = await phone.evaluate(
+  const reply = await phone.page.evaluate(
     async ({ api, code }: { api: string; code: string }) => {
       const session = JSON.parse(localStorage.getItem(`quiz-night:team:${code}`) ?? 'null') as { token: string }
       const url = `${api.replace(/^http/, 'ws')}/ws/games/${code}?team_token=${encodeURIComponent(session.token)}`
@@ -72,7 +78,7 @@ test('a late answer is refused by the server, not only hidden by the page', asyn
   expect(reply).toBe('question_closed') // the server's timer already closed it
 
   // And the stored answer is still the one sent in time.
-  await host.getByRole('button', { name: 'Review answers' }).click()
-  await expect(host.getByRole('button', { name: 'Accept: “Lviv”', exact: true })).toBeVisible()
-  await expect(host.getByRole('button', { name: 'Accept: “Kyiv”', exact: true })).toHaveCount(0)
+  await host.reviewAnswers.click()
+  await expect(host.acceptButton('Lviv')).toBeVisible()
+  await expect(host.acceptButton('Kyiv')).toHaveCount(0)
 })

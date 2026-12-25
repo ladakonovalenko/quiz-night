@@ -11,10 +11,11 @@ import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any, NoReturn
 
+import allure
 import pytest
 from asgiref.sync import sync_to_async
 from django.db import connection
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from redis import Redis as SyncRedis
 
 from common.app_settings import AppSettings
@@ -47,11 +48,44 @@ def app(settings_obj: AppSettings, transactional_db: None) -> QuizApp:
     return create_app(settings_obj)
 
 
+def api_call_title(response: Response) -> str:
+    """ "POST /games/7/start → 200": the path only (query strings can carry tokens)."""
+    request = response.request
+    return f"{request.method} {request.url.path} → {response.status_code}"
+
+
 @pytest.fixture
-async def client(app: QuizApp) -> AsyncIterator[AsyncClient]:
+async def client(app: QuizApp, request: pytest.FixtureRequest) -> AsyncIterator[AsyncClient]:
+    # Every call is an Allure step (a no-op without --alluredir); the list of calls is
+    # attached to the report when the test fails. Method, path and status only: no
+    # headers, bodies or query strings, so no tokens reach the CI artifact.
+    calls: list[str] = []
+    request.node.api_calls = calls
+
+    async def note(response: Response) -> None:
+        title = api_call_title(response)
+        calls.append(title)
+        with allure.step(title):
+            pass
+
     # ASGITransport calls the app in-process: no real server or port needed.
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        event_hooks={"response": [note]},
+    ) as ac:
         yield ac
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo[None]) -> Any:
+    report = yield
+    calls = getattr(item, "api_calls", None)
+    if report.when == "call" and report.failed and calls:
+        allure.attach(
+            "\n".join(calls), name="API calls", attachment_type=allure.attachment_type.TEXT
+        )
+    return report
 
 
 async def orm[T](fn: Callable[[], T]) -> T:

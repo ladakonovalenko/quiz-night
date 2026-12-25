@@ -5,7 +5,8 @@
  */
 import { expect, test } from '@playwright/test'
 
-import { hostContext, joinTeam, openHost, phoneContext, setUpGame, signUp, WEB } from './support'
+import { HostGamePage, HostHomePage, LoginPage, TeamPhonePage } from './pages'
+import { hostContext, phoneContext, setUpGame, signUp, WEB } from './support'
 
 test('sign-in puts no token where page scripts can read it', async ({ browser }) => {
   const unique = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`
@@ -13,13 +14,10 @@ test('sign-in puts no token where page scripts can read it', async ({ browser })
   const password = `night-quiz-lviv-${Math.random().toString(36).slice(2, 10)}`
   await signUp(email, password)
   const ctx = await hostContext(browser)
-  const page = await ctx.newPage()
-
-  await page.goto('/host/login')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  const login = await new LoginPage(await ctx.newPage()).open()
+  await login.signIn(email, password)
+  await login.expectSignedIn()
+  const page = login.page
 
   const cookies = Object.fromEntries((await ctx.cookies()).map((c) => [c.name, c]))
   expect(cookies.qn_access?.httpOnly).toBe(true)
@@ -35,14 +33,13 @@ test('sign-in puts no token where page scripts can read it', async ({ browser })
 test('an expired access cookie is refreshed without the host noticing', async ({ browser }) => {
   const setup = await setUpGame([{ text: 'Q?', correct_answer: 'A' }])
   const ctx = await hostContext(browser)
-  await openHost(ctx, setup)
+  await HostGamePage.open(ctx, setup)
   const before = (await ctx.cookies()).find((c) => c.name === 'qn_refresh')?.value
 
   // The browser drops the 15-minute access cookie (as it would after it expires).
   await ctx.clearCookies({ name: 'qn_access' })
-  const page = await ctx.newPage()
-  await page.goto('/host')
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  const home = await new HostHomePage(await ctx.newPage()).open()
+  await expect(home.signOut).toBeVisible()
 
   const after = Object.fromEntries((await ctx.cookies()).map((c) => [c.name, c.value]))
   expect(after.qn_access).toBeTruthy()
@@ -55,11 +52,11 @@ test('the host socket works with a ticket and the URL carries no token', async (
   const ctx = await hostContext(browser)
   const sockets: string[] = []
   ctx.on('page', (p) => p.on('websocket', (ws) => sockets.push(ws.url())))
-  const host = await openHost(ctx, setup)
+  const host = await HostGamePage.open(ctx, setup)
 
   const phones = await phoneContext(browser)
-  await joinTeam(phones, setup.code, 'Тікети')
-  await expect(host.getByText('Тікети')).toBeVisible() // a live event over the host socket
+  await (await TeamPhonePage.create(phones)).join(setup.code, 'Тікети')
+  await host.expectTeam('Тікети') // a live event over the host socket
 
   const games = sockets.filter((url) => url.includes('/ws/games/')) // not Vite's own HMR socket
   const hostSocket = games.find((url) => url.includes('ticket='))
@@ -73,11 +70,11 @@ test('the host socket works with a ticket and the URL carries no token', async (
 test('logout clears the session and the old refresh cookie stops working', async ({ browser }) => {
   const setup = await setUpGame([{ text: 'Q?', correct_answer: 'A' }])
   const ctx = await hostContext(browser)
-  const page = await openHost(ctx, setup)
+  const { page } = await HostGamePage.open(ctx, setup)
   const refresh = (await ctx.cookies()).find((c) => c.name === 'qn_refresh')?.value ?? ''
   const csrf = (await ctx.cookies()).find((c) => c.name === 'qn_csrf')?.value ?? ''
 
-  await page.getByRole('button', { name: 'Sign out' }).click()
+  await new HostHomePage(page).logOut()
   await page.goto('/host')
   await expect(page).toHaveURL(/\/host\/login/)
   expect((await ctx.cookies()).map((c) => c.name)).not.toContain('qn_access')

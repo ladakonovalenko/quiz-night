@@ -5,6 +5,8 @@ pytest-django==4.14.0
 pytest-asyncio==1.5.0
 pytest-timeout==2.4.0
 pytest-cov==7.1.0
+# Allure results (--alluredir, CI): steps per API call, attachments on failure.
+allure-pytest==2.16.2
 httpx==0.29.0
 # channels.testing (WebsocketCommunicator) imports daphne.
 daphne==4.2.3

@@ -699,3 +699,13 @@ The leaderboard also exists in raw SQL (`games/sql.py`, a CTE and window functio
 - Compose profile `observability`: Prometheus (DNS discovery of `api`, `web1`, `web2`), five alert rules with `promtool` unit tests, Grafana with a provisioned datasource and dashboard. Ports bound to 127.0.0.1; the scrape token comes from `.env` at start.
 
 **Alternatives.** Sentry's performance tracing and logs (not needed yet; logs can carry user text). OpenTelemetry + a collector (more moving parts than one app needs). Alertmanager (no channel to send to yet). Grafana Cloud or a hosted Prometheus (an account; see the questions in the stack report).
+
+## D-74 · QA tooling: Page Objects, Allure, a generated Postman collection
+
+**Chosen.**
+- Playwright tests use Page Objects (`frontend/e2e/pages`): one class per screen, actions as boxed `test.step`s. Selectors live in one place; reports read as the story of a game.
+- Allure for both test suites: Playwright steps, screenshots and WebSocket frames; for pytest, every API call of the test client is a step (method, path, status only, so no token reaches the artifact) and the list is attached when a test fails. Allure 3 (Node) builds the HTML in CI: no Java needed.
+- The Postman collection is generated from `qa/postman/build_collection.py` and a test keeps the JSON in step with it: reviewable as code, editable in Postman too. The host signs in with cookies as in the browser; a collection script echoes `qn_csrf` into `X-CSRF-Token`. Newman runs it in the e2e workflow against the real server.
+- `docs/qa/TEST_PLAN.md` and 20 test cases, each naming the test that runs it; a test checks those names exist.
+
+**Alternatives.** Hand-written collection JSON only (hard to review in a diff); Bearer tokens in Postman (simpler, but would not test the cookie + CSRF path browsers use); Allure 2 CLI (needs Java).
