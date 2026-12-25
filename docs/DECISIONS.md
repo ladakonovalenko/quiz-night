@@ -520,7 +520,7 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 
 **Chosen.** `loadtest/locustfile.py`. Every Locust user is a team in a real game (one game per 50 teams — the server's limit); a host greenlet per game starts it, opens the review, accepts the group, reveals and moves on. Each team sends its answer `--before` (2) seconds before the deadline **on the server clock** (from `ends_at` and `server_now` in `question_started`), so all answers arrive in one burst. Measured as Locust "requests": `submit -> accepted`, `question_started fan-out` (host sends → team receives), `timer close lag`. 1 vs 2 instances are compared through the same nginx (port 8081 → one instance, 8080 → two), so the extra hop is the same in both. Results and their limits: `docs/LOAD_TEST.md`.
 
-**Alternatives.** The existing asyncio script `scripts/load_test.py` (kept; Locust was asked for and gives the standard report and CSV); k6 (JavaScript, its WebSocket API does not fit a host driving a game well).
+**Alternatives.** The existing asyncio script (kept at first, removed on 25.12.2026 once Locust covered all it measured); k6 (JavaScript, its WebSocket API does not fit a host driving a game well).
 
 ## D-49 · A join gives its DB connection back before waiting for the hub
 
@@ -572,7 +572,7 @@ Plan for the deployed database: (1) `backup.py` of the old database; (2) a new e
 
 **Chosen.** After every item of `docs/FEATURE_INVENTORY.md` was linked to the tests that prove it on Django (`backend/tests/test_inventory.py` fails if a linked test disappears), the FastAPI backend and its CI workflow were deleted; the code stays in the tag `fastapi-final`. `backend_dj` became `backend`, so paths look as before (`backend/Dockerfile`, Render's Root Directory `backend` keeps working). `docker-compose.yml` now starts Django + Celery by default. The old learning notes stay as history, with a pointer to the new guide. Older DECISIONS and PR notes keep the name `backend_dj`: they describe the past.
 
-**Parity — where it is partial.** Routes `/`, `/host/register`, `/host` and the quiz editor have no automated browser test (checked by hand in stage 6); the lion's poses are checked only visually; `scripts/load_test.py` is unchanged and now sits next to Locust; the GitHub workflows have not run on GitHub yet.
+**Parity — where it is partial.** Routes `/`, `/host/register`, `/host` and the quiz editor have no automated browser test (checked by hand in stage 6); the lion's poses are checked only visually; the old asyncio load script sat next to Locust (removed later); the GitHub workflows have not run on GitHub yet.
 
 ## Audit after the migration (docs/AUDIT_REPORT.md)
 

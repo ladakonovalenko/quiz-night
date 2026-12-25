@@ -107,7 +107,6 @@ sequenceDiagram
 | `app/realtime/hub.py` | Те саме ядро, але з деталями, які можна замінити; відновлення таймера | `GameHub`, `_ensure_timer` |
 | `app/realtime/connections.py` | + фільтр за версією snapshot | `Connection.snapshot_version` |
 | `app/main.py` | Вибір набору деталей за `STATE_STORE` | `create_hub` |
-| `scripts/load_test.py` | Навантажувальний тест | `percentile`, `play_team`, `run` |
 | `scripts/seed.py` | Демо-ведучий і демо-квіз через REST | `ROUNDS` |
 | `tests/ws/test_reliability.py` | Перезапуск, два сервери, таймер «рівно один раз» | — |
 | `tests/test_redis_parts.py` | Сховище, замки, заявки, 30 одночасних відповідей | — |
@@ -211,7 +210,7 @@ await asyncio.wait_for(self._ready.wait(), self._startup_timeout)
 
 ## Навантажувальний тест: результати
 
-Як запускалось: `scripts/load_test.py`. N команд підключаються по WebSocket, ведучий стартує питання, **кожна команда відповідає за 2 с до дедлайну** (найгірший реалістичний сплеск), потім ведучий закриває питання.
+Як запускалось: asyncio-скриптом часів FastAPI (видалено в грудні 2026; тепер навантаження міряє Locust, `docs/LOAD_TEST.md`). N команд підключаються по WebSocket, ведучий стартує питання, **кожна команда відповідає за 2 с до дедлайну** (найгірший реалістичний сплеск), потім ведучий закриває питання.
 
 | Конфігурація | Команд | Прийнято | Відповідь → підтвердження p50 / p95 | `question_started` до всіх p50 / p95 | `question_closed` до всіх p50 / p95 |
 |---|---|---|---|---|---|
@@ -235,10 +234,7 @@ pytest tests/ws -v                    # 68 тестів: кожен сценар
 pytest tests/ws/test_reliability.py -v
 pytest tests/test_redis_parts.py -v
 
-# навантажувальний тест (у двох окремих терміналах — два сервери)
-$env:STATE_STORE="redis"; $env:REST_JOIN_PER_MINUTE="1000"; uvicorn app.main:app --port 8000
-$env:STATE_STORE="redis"; $env:REST_JOIN_PER_MINUTE="1000"; uvicorn app.main:app --port 8001
-python ../scripts/load_test.py --teams 30 --api http://localhost:8000,http://localhost:8001
+# навантажувальний тест: Locust, див. docs/LOAD_TEST.md
 ```
 
 | Тест | Що доводить |

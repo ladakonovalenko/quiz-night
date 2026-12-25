@@ -15,23 +15,11 @@ python scripts/seed.py --api https://<api>.onrender.com --email me@example.com -
 
 The logic lives in `seed(api, email, password, name)`, which accepts any `httpx.Client`. `backend/tests/ws/test_seed.py` runs it against the app itself: it checks the quiz (2 rounds × 5 questions, valid fields), that a second run changes nothing, and plays the whole demo quiz over WebSocket with two teams.
 
-## load_test.py
+## Load testing
 
-N teams connect over WebSocket and all answer 2 seconds before the deadline. The script reports:
-- the share of accepted answers;
-- the answer round trip (p50 / p95 / max);
-- broadcast latency of `question_started` and `question_closed` to all teams.
-
-Pass several `--api` URLs to spread teams over several server instances (needs `STATE_STORE=redis`).
-
-```powershell
-# the server must allow many joins from one IP:
-$env:REST_JOIN_PER_MINUTE="1000"; uvicorn config.asgi:application --port 8000     # in backend/
-python scripts/load_test.py --teams 30
-python scripts/load_test.py --teams 50 --api http://localhost:8000,http://localhost:8001 --json report.json
-```
-
-Results measured during development: see the "Load test" section of the main README.
+Load tests live in `loadtest/` (Locust): N teams answer just before the deadline, with
+per-answer outcomes, fan-out and timer-close latencies, reconnect storms and several
+instances behind nginx. How to run and the measured results: `docs/LOAD_TEST.md`.
 
 ## wake.py
 
