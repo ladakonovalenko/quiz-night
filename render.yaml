@@ -24,8 +24,9 @@ services:
     region: frankfurt
     plan: free
     branch: main
-    # Off until the prod smoke game passed; the checklist turns it on in its last step.
-    autoDeployTrigger: "off"
+    # On after the first deploy and smoke game passed (27 Dec 2026): a push to main deploys
+    # only once every GitHub check of that commit is green.
+    autoDeployTrigger: checksPass
     # 200 only when Postgres and Redis answer: a deploy that cannot reach them never
     # replaces the running one.
     healthCheckPath: /ready
