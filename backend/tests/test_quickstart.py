@@ -50,3 +50,28 @@ def test_the_web_profile_runs_the_app_against_the_api() -> None:
 def test_every_script_the_guide_names_exists() -> None:
     for name in set(re.findall(r"scripts[\\/](\w+\.(?:ps1|py))", GUIDE)):
         assert (ROOT / "scripts" / name).exists(), name
+
+
+def test_postgres_is_healthy_only_when_it_accepts_tcp() -> None:
+    """On first start the image runs initdb on a server that listens on the Unix socket
+    only; a socket pg_isready said "healthy" then, and the api's first connection over
+    the network timed out (seen on a fresh Windows install)."""
+    for name in ("docker-compose.yml", "docker-compose.prod.yml"):
+        services = yaml.safe_load((ROOT / name).read_text())["services"]
+        test = " ".join(services["postgres"]["healthcheck"]["test"])
+        assert "pg_isready -h 127.0.0.1" in test, name
+
+
+def test_host_ports_of_postgres_and_redis_can_move() -> None:
+    """Another Postgres (a course database) on 5432 must not block Quiz Night."""
+    services = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
+    assert services["postgres"]["ports"] == ["${POSTGRES_PORT:-5432}:5432"]
+    assert services["redis"]["ports"] == ["${REDIS_PORT:-6379}:6379"]
+    example = (ROOT / ".env.example").read_text()
+    assert "\nPOSTGRES_PORT=5432\n" in example and "\nREDIS_PORT=6379\n" in example
+    assert "Get-PortUser" in BOOTSTRAP and "--postgres-port" in BOOTSTRAP
+
+
+def test_child_pythons_write_utf8_on_windows() -> None:
+    common = (ROOT / "scripts" / "_common.ps1").read_text(encoding="utf-8-sig")
+    assert "$env:PYTHONUTF8 = '1'" in common

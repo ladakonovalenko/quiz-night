@@ -184,7 +184,17 @@ def choose_password(
     return ask("Password for the host (hidden): "), False
 
 
+def utf8_output() -> None:
+    """Windows gives a captured stdout its ANSI code page (cp1252), which has no Cyrillic:
+    print the quiz title in UTF-8 whatever the console or pipe is."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure:
+            reconfigure(encoding="utf-8", errors="replace")
+
+
 def main() -> None:
+    utf8_output()
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

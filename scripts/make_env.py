@@ -2,6 +2,7 @@
 
     python scripts/make_env.py                        # first run: .env for this computer
     python scripts/make_env.py --lan-ip 192.168.1.23  # also let phones on the Wi-Fi in
+    python scripts/make_env.py --postgres-port 5433   # when 5432 is taken on this computer
 
 First run (no .env yet):
     - JWT_SECRET, DJANGO_SECRET_KEY, POSTGRES_PASSWORD: random, 64 characters
@@ -71,12 +72,26 @@ def lan_ip(value: str) -> str:
     return str(address)
 
 
+def user_port(value: str) -> int:
+    if not value.isdigit() or not 1024 <= int(value) <= 65535:
+        raise argparse.ArgumentTypeError(f"not a port between 1024 and 65535: {value!r}")
+    return int(value)
+
+
+def with_port(url: str, port: int) -> str:
+    """postgresql://user:pass@localhost:5432/quiz -> ...@localhost:<port>/quiz"""
+    return re.sub(r"@([^/:@]+)(:\d+)?/", lambda m: f"@{m[1]}:{port}/", url, count=1)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--root", type=Path, default=ROOT, help="folder with .env.example")
     parser.add_argument("--lan-ip", type=lan_ip, help="this computer's Wi-Fi address")
+    parser.add_argument(
+        "--postgres-port", type=user_port, help="host port of the Postgres container"
+    )
     args = parser.parse_args(argv)
 
     example_path = args.root / ".env.example"
@@ -116,6 +131,10 @@ def main(argv: list[str] | None = None) -> None:
         put("ALLOWED_HOSTS", "localhost,127.0.0.1")
         put("FRONTEND_ORIGIN", f"http://localhost:{FRONTEND_PORT}")
         put("COOKIE_SECURE", "false")
+
+    if args.postgres_port:
+        put("POSTGRES_PORT", str(args.postgres_port))
+        put("DATABASE_URL", with_port(current.get("DATABASE_URL", ""), args.postgres_port))
 
     if args.lan_ip:
         put("ALLOWED_HOSTS", add_to_list(current.get("ALLOWED_HOSTS", ""), args.lan_ip))

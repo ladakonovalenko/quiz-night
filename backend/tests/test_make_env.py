@@ -106,3 +106,18 @@ def test_lan_ip_must_be_an_ipv4_address(repo: Path, bad: str) -> None:
 def test_secrets_are_safe_in_urls_and_compose_files() -> None:
     secret = make_env.new_secret()
     assert re.fullmatch(r"[A-Za-z0-9_-]{40,}", secret)
+
+
+def test_postgres_port_moves_the_container_port_and_the_url_together(repo: Path) -> None:
+    make_env.main(["--root", str(repo)])
+    make_env.main(["--root", str(repo), "--postgres-port", "5433"])
+    env = values((repo / ".env").read_text(encoding="utf-8"))
+    assert env["POSTGRES_PORT"] == "5433"
+    assert env["DATABASE_URL"].endswith("@localhost:5433/quiz")
+    assert f":{env['POSTGRES_PASSWORD']}@" in env["DATABASE_URL"]  # password kept
+
+
+@pytest.mark.parametrize("bad", ["0", "80", "70000", "abc"])
+def test_postgres_port_must_be_a_user_port(repo: Path, bad: str) -> None:
+    with pytest.raises(SystemExit):
+        make_env.main(["--root", str(repo), "--postgres-port", bad])

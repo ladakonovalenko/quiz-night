@@ -2,6 +2,9 @@
 # Works in Windows PowerShell 5.1 and PowerShell 7 (Windows, macOS, Linux).
 
 $ErrorActionPreference = 'Stop'
+# Python started from these scripts writes UTF-8 even into a pipe (Windows would use
+# the ANSI code page, which has no Cyrillic).
+$env:PYTHONUTF8 = '1'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 }
 catch { Write-Verbose 'The console keeps its encoding (no console attached).' }
 
