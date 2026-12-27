@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 
 import { t } from '../i18n'
 import { API_URL } from '../lib/config'
+import { Spotlit } from './Mascot'
+import { Accent, Dots } from './ui'
 
 type Status = { kind: 'checking' } | { kind: 'waking' } | { kind: 'ok'; version: string } | { kind: 'error' }
 
@@ -10,7 +12,7 @@ export const WAKE_RETRY_MS = 5_000
 export const WAKE_GIVE_UP_MS = 120_000
 
 /** Small badge that pings GET /health. Proves frontend -> backend + CORS work. */
-export function ApiStatus() {
+export function ApiStatus({ wakingCard = false }: { wakingCard?: boolean }) {
   const [status, setStatus] = useState<Status>({ kind: 'checking' })
 
   useEffect(() => {
@@ -64,10 +66,30 @@ export function ApiStatus() {
           ? t.apiStatus.waking
           : t.apiStatus.checking
 
-  return (
-    <div role="status" className="inline-flex items-center gap-2 rounded-full border border-border px-3 py-1 text-sm text-muted">
+  const chip = (
+    <div role="status" className="inline-flex items-center gap-2 self-start rounded-full border border-border px-3 py-1.5 text-sm text-muted">
       <span className={`h-2 w-2 rounded-full ${dotColor}`} aria-hidden="true" />
       {label}
+    </div>
+  )
+  if (!wakingCard || status.kind !== 'waking') return chip
+
+  // A free server sleeps between games: explain the wait instead of a bare spinner (design D-78).
+  return (
+    <div className="flex w-full flex-col gap-4">
+      {chip}
+      <div className="card-depth flex flex-wrap items-center gap-6 rounded-card border border-border p-6">
+        <div className="bob">
+          <Spotlit pose="ok" size={150} />
+        </div>
+        <div className="flex min-w-0 flex-[1_1_16rem] flex-col gap-2">
+          <p className="font-display text-2xl font-semibold">
+            {t.apiStatus.wakingWho} <Accent>{t.apiStatus.wakingTitle}</Accent>
+          </p>
+          <p className="text-sm leading-relaxed text-muted">{t.apiStatus.wakingLead}</p>
+          <Dots />
+        </div>
+      </div>
     </div>
   )
 }

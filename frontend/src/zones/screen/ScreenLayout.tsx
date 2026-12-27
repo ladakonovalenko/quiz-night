@@ -3,12 +3,13 @@ import { Outlet } from 'react-router'
 
 import { lang, setLang, t } from '../../i18n'
 import { savedLang, screenFormat } from '../../lib/storage'
+import { chooseTheme, nextTheme, theme } from '../../lib/theme'
 import { FORMAT_STYLE, initialFormat, nextFormat, type ScreenFormat } from './format'
 
 /**
  * Projector zone: full viewport, content kept inside a 16:9 frame.
  * The format (Projector / TV / Hall) sets --s, which every vh text size is multiplied by.
- * F switches the format on the screen itself.
+ * F switches the format on the screen itself, L the language, T the colour theme.
  */
 export function ScreenLayout() {
   const [format, setFormat] = useState<ScreenFormat>(() => initialFormat(window.location.hash, screenFormat.get()))
@@ -29,6 +30,8 @@ export function ScreenLayout() {
         const next = lang === 'uk' ? 'en' : 'uk'
         savedLang.set(next)
         setLang(next)
+      } else if (event.code === 'KeyT') {
+        chooseTheme(nextTheme(theme))
       }
     }
     window.addEventListener('keydown', onKey)
@@ -47,7 +50,7 @@ export function ScreenLayout() {
       <div
         data-format={format}
         style={{ '--s': scale, padding: `${pad}vh` } as CSSProperties}
-        className="relative flex aspect-video max-h-full w-full max-w-[calc(100vh*16/9)] flex-col items-center justify-center bg-bg"
+        className="backdrop relative flex aspect-video max-h-full w-full max-w-[calc(100vh*16/9)] flex-col items-center justify-center overflow-hidden bg-bg"
       >
         <Outlet />
         <p

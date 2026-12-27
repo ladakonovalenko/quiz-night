@@ -1,9 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 
-import { ConnectionBadge, FatalMessage, GameErrorToast, Timer } from '../../components/game'
-import { Mascot } from '../../components/Mascot'
-import { Button, Card } from '../../components/ui'
+import { ConnectionBadge, FatalMessage, GameErrorToast, Leaderboard, Timer } from '../../components/game'
+import { Mascot, Spotlit } from '../../components/Mascot'
+import { Button, Card, Chip, CtaIcon, ctaLinkClass, Dots } from '../../components/ui'
 import { useGame } from '../../game/context'
 import { myStanding } from '../../game/gameReducer'
 import { GameProvider } from '../../game/GameProvider'
@@ -65,9 +65,15 @@ function TeamGame({ code }: { code: string }) {
   if (fatal) {
     return (
       <FatalMessage code={fatal.code}>
-        {fatal.kind === 'unauthorized' && <p className="text-muted">{t.play.sessionLost}</p>}
-        <Link to={`/play/${code}`} className="text-primary">
-          {t.play.join}
+        {fatal.kind === 'unauthorized' && (
+          <>
+            <p className="font-display text-xl font-semibold">{t.play.sessionTitle}</p>
+            <p className="leading-relaxed text-muted">{t.play.sessionLost}</p>
+          </>
+        )}
+        <Link to={`/play/${code}`} className={`${ctaLinkClass} w-full`}>
+          {t.play.joinAgain}
+          <CtaIcon />
         </Link>
       </FatalMessage>
     )
@@ -75,13 +81,18 @@ function TeamGame({ code }: { code: string }) {
   if (!view.ready) return <p className="mt-8 text-center text-muted">{t.common.loading}</p>
 
   return (
-    <div className="flex flex-1 flex-col gap-4">
-      <header className="flex items-center justify-between pt-2">
-        <span className="font-semibold">{view.myName}</span>
-        <ConnectionBadge />
+    <div className="flex flex-1 flex-col gap-5 pt-4">
+      <header className="flex items-center justify-between gap-3">
+        <span className="eyebrow">{view.myName}</span>
+        <span className="rounded-full border border-border px-3 py-1.5">
+          <ConnectionBadge />
+        </span>
       </header>
       {view.connection !== 'open' && (
-        <p role="status" className="rounded-card border border-primary bg-primary/10 px-4 py-3 text-sm">
+        <p role="status" className="flex items-center gap-3 rounded-field border border-accent/60 bg-accent/10 px-4 py-3 text-sm font-bold">
+          <span className="scale-75">
+            <Dots />
+          </span>
           {t.play.offline}
         </p>
       )}
@@ -96,27 +107,27 @@ function PhaseView({ queue }: { queue: AnswerQueue }) {
 
   switch (view.phase) {
     case 'lobby':
-      return (
-        <Card className="mt-8 flex flex-col items-center gap-2 text-center">
-          <Mascot pose="mic" className="size-36" />
-          <p className="font-display text-xl font-bold">{t.play.waiting}</p>
-          <p className="text-muted">{t.play.teamsInGame(view.teams.length)}</p>
-        </Card>
-      )
+      return <Lobby />
     case 'question_active':
       return <AnswerForm queue={queue} />
     case 'question_closed':
     case 'review':
       return (
-        <>
-          <QuestionText />
-          <Card className="text-center">
-            <p className="text-xl font-semibold text-primary">{t.game.timeUp}</p>
+        <div className="mt-8 flex flex-col items-center gap-4 text-center">
+          <Spotlit pose="ok" size={210}>
+            <Magnifier />
+          </Spotlit>
+          <p className="font-display text-2xl font-semibold text-primary-text">{t.game.timeUp}</p>
+          <p className="flex items-center gap-3 font-bold">
+            <Dots />
+            {t.play.reviewing}
+          </p>
+          <Card className="w-full">
             <MyAnswerLine />
             {queue.dropped?.questionId === view.question?.id && <p className="mt-2 text-danger">{t.play.queueDropped}</p>}
-            <p className="mt-2 text-muted">{t.play.waitForResults}</p>
+            <p className="mt-2 text-sm text-muted">{t.play.waitForResults}</p>
           </Card>
-        </>
+        </div>
       )
     case 'answer_revealed':
       return <Result />
@@ -126,13 +137,68 @@ function PhaseView({ queue }: { queue: AnswerQueue }) {
   }
 }
 
+/** Waiting for the start: who is already in, and a tip every few seconds. */
+function Lobby() {
+  const { view } = useGame()
+  const [tip, setTip] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setTip((i) => (i + 1) % t.play.tips.length), 7000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  return (
+    <div className="flex flex-1 flex-col gap-5">
+      <div className="mt-4 flex items-center gap-4">
+        <Spotlit pose="ok" size={110} />
+        <p className="font-display text-xl leading-snug font-semibold">{t.play.waiting}</p>
+      </div>
+      <Card className="flex flex-col gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-bold">{t.play.teamsTitle}</h2>
+          <span className="eyebrow">{t.play.teamsInGame(view.teams.length)}</span>
+        </div>
+        <ul className="flex flex-wrap gap-2">
+          {view.teams.map((team) => (
+            <li key={team.id} className="animate-[pop_300ms_ease-out]">
+              <Chip className={team.name === view.myName ? 'border-primary' : ''}>
+                {team.name === view.myName && <span aria-hidden="true">★</span>}
+                {team.name}
+              </Chip>
+            </li>
+          ))}
+        </ul>
+      </Card>
+      <Card tone="deep" className="flex flex-col gap-3">
+        <p className="eyebrow text-deep-muted!">
+          {t.play.tipsLabel} · {tip + 1} / {t.play.tips.length}
+        </p>
+        <p className="text-lg leading-snug font-bold" aria-live="polite">
+          {t.play.tips[tip]}
+        </p>
+      </Card>
+      <div className="flex-1" />
+      <p className="text-center text-sm text-muted">{t.play.startHint}</p>
+    </div>
+  )
+}
+
+/** A magnifier over the lion: "checking the answers". Decoration. */
+function Magnifier() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 64 64" className="bob absolute right-0 bottom-6 size-16">
+      <circle cx="26" cy="26" r="16" className="fill-accent/25 stroke-text" strokeWidth="5" />
+      <path d="M38 38 L56 56" className="stroke-text" strokeWidth="7" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function QuestionText() {
   const { view } = useGame()
   const q = view.question
   if (!q) return null
   return (
-    <Card>
-      <p className="mb-2 text-sm text-muted">
+    <Card tone="deep">
+      <p className="eyebrow mb-2 text-deep-muted!">
         {t.game.questionOf(q.number, q.total)} · {t.common.points(q.points)}
       </p>
       <p className="font-display text-xl leading-snug font-semibold whitespace-pre-line">{q.text}</p>
@@ -172,7 +238,7 @@ function AnswerForm({ queue }: { queue: AnswerQueue }) {
       <Timer />
       {/* Spacer: the answer controls sit in the lower part of the screen, under the thumb. */}
       <div className="flex-1" />
-      <Card className="sticky bottom-0 flex flex-col gap-3 shadow-[0_-12px_24px_var(--color-bg)]">
+      <Card className="sticky bottom-0 flex flex-col gap-3 shadow-[0_-16px_32px_var(--color-bg)]">
         {queued ? (
           <div role="status" className="flex flex-col gap-3 text-center">
             <p>{t.play.queued(queued.text)}</p>
@@ -187,19 +253,24 @@ function AnswerForm({ queue }: { queue: AnswerQueue }) {
               placeholder={t.play.answerPlaceholder}
               autoComplete="off"
               enterKeyHint="send"
-              className="min-h-14 rounded-card border-2 border-border-strong bg-bg px-4 text-lg focus:border-primary"
+              className="min-h-15 rounded-field border-2 border-border-strong bg-bg px-5 text-lg focus:border-primary"
               value={text}
               // Not maxLength: it counts "🐱" as 2 (see lib/text.ts).
               onChange={(e) => setText(limitChars(e.target.value, LIMITS.answer))}
             />
-            <Button type="submit" disabled={!text.trim()} className="min-h-14 font-display text-lg">
+            <Button type="submit" variant="cta" disabled={!text.trim()} className="min-h-15 text-lg">
               {t.play.send}
             </Button>
           </form>
         ) : (
           <div className="flex flex-col items-center gap-1 text-center">
-            <Mascot pose="ok" className="size-24" />
-            <p className="text-lg font-semibold text-success">{t.play.accepted}</p>
+            <div className="relative pt-6">
+              <Mascot pose="ok" className="size-24" />
+              <span aria-hidden="true" className="absolute -top-1 -right-10 scale-75 rounded-2xl border border-border bg-surface-raised px-3 py-2">
+                <Dots />
+              </span>
+            </div>
+            <p className="text-lg font-bold text-success">{t.play.accepted}</p>
             <MyAnswerLine />
             <p className="text-sm text-muted">{t.play.canChange}</p>
             <Button
@@ -228,25 +299,25 @@ function Result() {
       <QuestionText />
       <Card className="flex flex-col items-center gap-2 text-center">
         <p className="text-sm text-muted">{t.game.correctAnswerIs}</p>
-        <p className="text-2xl font-bold text-success">{view.reveal?.correct_answer}</p>
+        <p className="font-display text-2xl font-semibold text-success">{view.reveal?.correct_answer}</p>
         {view.reveal?.explanation && <p className="text-muted">{view.reveal.explanation}</p>}
       </Card>
       <Card className="flex flex-col items-center text-center">
         {answer ? (
           <>
-            {answer.isCorrect && <Mascot pose="cheer" className="size-28" />}
-            <p className={`text-2xl font-bold ${answer.isCorrect ? 'text-success' : 'text-danger'}`}>
+            {answer.isCorrect && <Spotlit pose="cheer" size={170} />}
+            <p className={`font-display text-3xl font-semibold ${answer.isCorrect ? 'text-success' : 'text-danger'}`}>
               {answer.isCorrect ? t.play.correct : t.play.incorrect}
             </p>
             <MyAnswerLine />
             {answer.isCorrect && answer.pointsAwarded ? (
-              <p className="mt-1 text-xl text-primary">{t.play.plusPoints(answer.pointsAwarded)}</p>
+              <p className="glow-text mt-1 font-display text-4xl font-semibold text-primary-text">{t.play.plusPoints(answer.pointsAwarded)}</p>
             ) : null}
           </>
         ) : (
           <p className="text-muted">{t.play.noAnswer}</p>
         )}
-        <p className="mt-3 text-lg">{t.play.score(view.myScore)}</p>
+        <p className="mt-4 rounded-full border border-border px-4 py-2 font-bold">{t.play.score(view.myScore)}</p>
       </Card>
     </>
   )
@@ -256,16 +327,19 @@ function Standing() {
   const { view } = useGame()
   const mine = myStanding(view)
   return (
-    <Card className="mt-6 flex flex-col items-center gap-3 text-center">
-      <p className="text-sm text-muted">{view.phase === 'finished' ? t.game.final : t.game.leaderboard}</p>
-      {view.phase === 'finished' && mine && mine.place <= 3 && <Mascot pose="cup" className="size-32" />}
-      {mine ? (
-        <>
-          <p className="neon font-display text-6xl font-bold text-primary">{mine.place}</p>
-          <p className="text-xl">{t.play.yourPlace(mine.place, mine.score)}</p>
-        </>
-      ) : null}
-      {view.phase === 'finished' && <p className="mt-2 text-lg">{t.play.thanks}</p>}
-    </Card>
+    <div className="mt-2 flex flex-col gap-4">
+      <Card className="flex flex-col items-center gap-3 text-center">
+        <p className="eyebrow">{view.phase === 'finished' ? t.game.final : t.game.leaderboard}</p>
+        {view.phase === 'finished' && mine && mine.place <= 3 && <Spotlit pose="cup" size={170} />}
+        {mine ? (
+          <>
+            <p className="neon glow-text font-display text-6xl font-semibold text-primary-text">{mine.place}</p>
+            <p className="text-xl">{t.play.yourPlace(mine.place, mine.score)}</p>
+          </>
+        ) : null}
+        {view.phase === 'finished' && <p className="mt-2 text-lg font-bold">{t.play.thanks}</p>}
+      </Card>
+      {view.leaderboard && <Leaderboard standings={view.leaderboard.slice(0, 5)} />}
+    </div>
   )
 }

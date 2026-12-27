@@ -4,7 +4,8 @@ import { Link, useNavigate, useParams } from 'react-router'
 import * as api from '../../api/endpoints'
 import { ApiError } from '../../api/http'
 import type { Question, QuestionInput, QuizDetail, Round } from '../../api/types'
-import { Button, Card, ErrorText, Field, TextArea } from '../../components/ui'
+import { AccentLast } from '../../components/decor'
+import { Button, Card, ErrorText, Eyebrow, Field, TextArea } from '../../components/ui'
 import { errorText, t } from '../../i18n'
 import { moveId, parseVariants } from '../../lib/editor'
 
@@ -39,24 +40,21 @@ export function QuizEditorPage() {
   const roundIds = quiz.rounds.map((r) => r.id)
   return (
     <div className="flex flex-col gap-6">
-      <Link to="/host" className="text-sm text-muted hover:text-text">
+      <Link to="/host" className="self-start text-sm font-bold text-muted hover:text-text">
         ← {t.common.back}
       </Link>
+      <header className="flex flex-col gap-3 border-b border-border pb-5">
+        <Eyebrow>{t.editor.title}</Eyebrow>
+        <h1 className="font-display text-3xl leading-tight font-semibold tracking-tight md:text-4xl">
+          <AccentLast text={quiz.title} />
+        </h1>
+        <p className="text-sm text-muted">{t.host.stats(quiz.rounds.length, quiz.rounds.reduce((sum, r) => sum + r.questions.length, 0))}</p>
+      </header>
       <ErrorText>{error}</ErrorText>
 
-      <QuizSettings
-        quiz={quiz}
-        onSave={(body) => run(() => api.updateQuiz(quiz.id, body))}
-        onDelete={() =>
-          window.confirm(t.common.confirmDelete) &&
-          void api
-            .deleteQuiz(quiz.id)
-            .then(() => navigate('/host'))
-            .catch((err: unknown) => setError(describe(err)))
-        }
-      />
-
-      <h2 className="text-xl font-bold">{t.editor.rounds}</h2>
+      <div className="flex flex-wrap items-start gap-7">
+      <div className="flex min-w-0 flex-[999_1_36rem] flex-col gap-6">
+      <h2 className="font-display text-2xl font-semibold">{t.editor.rounds}</h2>
       {quiz.rounds.map((round, index) => (
         <RoundBlock
           key={round.id}
@@ -70,6 +68,22 @@ export function QuizEditorPage() {
       ))}
 
       <NewRoundForm onAdd={(title) => run(() => api.createRound(quiz.id, title))} />
+      </div>
+
+      <aside className="flex flex-[1_1_20rem] flex-col gap-4 lg:sticky lg:top-6">
+      <QuizSettings
+        quiz={quiz}
+        onSave={(body) => run(() => api.updateQuiz(quiz.id, body))}
+        onDelete={() =>
+          window.confirm(t.common.confirmDelete) &&
+          void api
+            .deleteQuiz(quiz.id)
+            .then(() => navigate('/host'))
+            .catch((err: unknown) => setError(describe(err)))
+        }
+      />
+      </aside>
+      </div>
     </div>
   )
 }
@@ -102,12 +116,12 @@ function QuizSettings({
 
   return (
     <Card>
-      <h1 className="mb-4 text-2xl font-bold">{t.editor.title}</h1>
-      <form className="grid gap-4 md:grid-cols-2" onSubmit={submit}>
-        <div className="md:col-span-2">
+      <h2 className="mb-4 font-display text-lg font-semibold">{t.editor.settings}</h2>
+      <form className="grid gap-4" onSubmit={submit}>
+        <div>
           <Field label={t.host.quizTitle} required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} />
         </div>
-        <div className="md:col-span-2">
+        <div>
           <TextArea label={t.editor.description} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
         <Field label={t.editor.defaultTime} type="number" min={5} max={600} required value={time} onChange={(e) => setTime(e.target.value)} />
@@ -121,7 +135,7 @@ function QuizSettings({
           value={threshold}
           onChange={(e) => setThreshold(e.target.value)}
         />
-        <div className="flex gap-3 md:col-span-2">
+        <div className="flex flex-wrap gap-3">
           <Button type="submit">{t.common.save}</Button>
           <Button variant="danger" onClick={onDelete}>
             {t.common.delete}
@@ -138,7 +152,7 @@ function NewRoundForm({ onAdd }: { onAdd: (title: string) => Promise<void> }) {
   const [title, setTitle] = useState('')
   return (
     <form
-      className="flex items-end gap-3"
+      className="flex flex-wrap items-end gap-3 rounded-card border border-dashed border-border-strong p-5"
       onSubmit={(event) => {
         event.preventDefault()
         void onAdd(title).then(() => setTitle(''))
@@ -176,10 +190,10 @@ function RoundBlock({
   return (
     <Card>
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <span className="font-bold text-primary">{round.position}.</span>
+        <span className="flex size-10 items-center justify-center rounded-full bg-primary font-display font-semibold text-primary-contrast">{round.position}</span>
         <input
           aria-label={t.editor.roundTitle}
-          className="flex-1 rounded-card border border-transparent bg-transparent px-2 py-1 text-lg font-semibold hover:border-border focus:border-primary"
+          className="min-w-0 flex-1 rounded-field border border-transparent bg-transparent px-3 py-2 font-display text-xl font-semibold hover:border-border focus:border-primary"
           value={title}
           maxLength={120}
           onChange={(e) => setTitle(e.target.value)}
@@ -265,8 +279,8 @@ function QuestionItem({
   }
 
   return (
-    <li className="flex gap-3 rounded-card bg-surface-raised p-3">
-      <span className="text-muted">{question.position}.</span>
+    <li className="flex gap-4 rounded-[1.4rem] border border-border bg-bg/40 p-4">
+      <span className="eyebrow pt-1">{question.position}.</span>
       <div className="flex-1">
         <p className="whitespace-pre-line">{question.text}</p>
         <p className="mt-1 text-sm">
@@ -288,7 +302,7 @@ function QuestionItem({
             ↓
           </Button>
         </div>
-        <button type="button" className="text-sm text-primary" onClick={() => setEditing(true)}>
+        <button type="button" className="text-sm text-primary-text" onClick={() => setEditing(true)}>
           {t.common.edit}
         </button>
         <button
@@ -332,7 +346,7 @@ function QuestionForm({
   }
 
   return (
-    <form className="grid gap-3 rounded-card border border-border p-4 md:grid-cols-2" onSubmit={submit}>
+    <form className="grid gap-4 rounded-card border border-dashed border-border-strong p-5 md:grid-cols-2" onSubmit={submit}>
       <div className="md:col-span-2">
         <TextArea label={t.editor.question} required maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} />
       </div>

@@ -5,27 +5,91 @@
  * Each --color-* becomes a Tailwind utility: --color-primary -> bg-primary, text-primary...
  * Replace the values with the Figma palette later; components stay untouched.
  */
-/* Concept 1 "Neon & Lion": dark bar, amber neon line, lilac second accent.
- * Contrast pairs are checked by theme.contrast.test.ts (WCAG 2.2 AA). */
+/*
+ * Three themes (D-78), all from the same token names:
+ *   savanna (default) - dark, warm: the lion's own colours (mane, blush, dark outline)
+ *   sand              - light: text in the lion's outline colour, the mane as the accent
+ *   club              - dark blue and amber with neon glow (glow-* utilities below)
+ * The default lives in @theme; html[data-theme=...] overrides the same variables.
+ * Every pair is checked in every theme by theme.contrast.test.ts (WCAG 2.2 AA).
+ *
+ * primary       fills (buttons, bars)       primary-text  primary as text on surfaces
+ * highlight     the italic accent word      deep          dark panels, in every theme
+ */
 @theme {
-  --color-bg: #0d0b14;
-  --color-surface: #17131f;
-  --color-surface-raised: #221c2e;
-  --color-border: #3a3049;
+  --color-bg: #1a0f08;
+  --color-surface: #21140a;
+  --color-surface-raised: #2c1a0e;
+  --color-border: #3d2716;
   /* Borders of inputs and other controls: needs 3:1 against surfaces (WCAG 1.4.11). */
-  --color-border-strong: #7d6f92;
-  --color-text: #fff7ec;
-  --color-muted: #b4a9c4;
-  --color-primary: #ffb627;
-  --color-primary-contrast: #1b1200;
-  --color-accent: #c4a3ff;
-  --color-success: #3ddc97;
-  --color-danger: #ff5c7a;
+  --color-border-strong: #8f6c4e;
+  --color-text: #fff3dc;
+  --color-muted: #c9b08f;
+  --color-primary: #f2b54a;
+  --color-primary-text: #f2b54a;
+  --color-primary-contrast: #2a1606;
+  --color-primary-hi: #ffe6a7;
+  --color-primary-lo: #e07b1f;
+  --color-accent: #ff8c6b;
+  --color-accent-mid: #99582a;
+  --color-success: #a7c76b;
+  --color-danger: #ff7a6b;
+  --color-highlight: #f2b54a;
+  --color-deep: #140b05;
+  --color-deep-text: #f7f3ec;
+  --color-deep-muted: #b9b2a6;
+  --color-shadow: #000000;
 
   --font-sans: 'Manrope Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-display: 'Unbounded Variable', 'Manrope Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-accent: 'Playfair Display', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
 
-  --radius-card: 1rem;
+  --radius-card: 1.75rem;
+  --radius-field: 1.125rem;
+}
+
+html[data-theme='sand'] {
+  --color-bg: #fff1e6;
+  --color-surface: #fffaf6;
+  --color-surface-raised: #f6e8dc;
+  --color-border: #e6d2c3;
+  --color-border-strong: #8c705d;
+  --color-text: #2a1606;
+  --color-muted: #6b5544;
+  --color-primary: #e8a21a;
+  --color-primary-text: #8a4f00;
+  --color-primary-contrast: #2a1606;
+  --color-primary-hi: #f2b54a;
+  --color-primary-lo: #c47a1f;
+  --color-accent: #7a5a45;
+  --color-accent-mid: #ddbea9;
+  --color-success: #4b6a24;
+  --color-danger: #b3261e;
+  --color-highlight: #7a5a45;
+  --color-deep: #2a1606;
+  --color-shadow: #6b4a30;
+}
+
+html[data-theme='club'] {
+  --color-bg: #020b14;
+  --color-surface: #04121f;
+  --color-surface-raised: #071d30;
+  --color-border: #0f3550;
+  --color-border-strong: #3f7fa3;
+  --color-text: #eaf6ff;
+  --color-muted: #8fb3c9;
+  --color-primary: #ffb703;
+  --color-primary-text: #ffb703;
+  --color-primary-contrast: #1d1200;
+  --color-primary-hi: #ffd35c;
+  --color-primary-lo: #fb8500;
+  --color-accent: #8ecae6;
+  --color-accent-mid: #219ebc;
+  --color-success: #6ee7b7;
+  --color-danger: #ff7a8a;
+  --color-highlight: #ffb703;
+  --color-deep: #04121f;
 }
 
 @layer base {

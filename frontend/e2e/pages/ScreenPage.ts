@@ -5,7 +5,7 @@ import { BasePage } from './base'
 
 /** The room screen / projector (/screen/:code#t=<token>). */
 export class ScreenPage extends BasePage {
-  readonly noToken = this.page.getByText('Open the screen link the host shows you.')
+  readonly noToken = this.page.getByText('This screen is not connected yet')
   readonly winners = this.page.getByText('Winners')
 
   static async create(ctx: BrowserContext): Promise<ScreenPage> {

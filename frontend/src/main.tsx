@@ -4,13 +4,19 @@ import { createRoot } from 'react-dom/client'
 // Self-hosted variable fonts (OFL). Each file has unicode-range, so browsers fetch only Latin + Cyrillic.
 import '@fontsource-variable/manrope/wght.css'
 import '@fontsource-variable/unbounded/wght.css'
+// Accent word (italic serif) and the small monospace labels of the design (D-78).
+import '@fontsource/playfair-display/700-italic.css'
+import '@fontsource/jetbrains-mono/500.css'
 import './theme/theme.css'
+import './theme/effects.css'
 import { App } from './App'
 import { detectLang, setLang } from './i18n'
 import { initSentry, reportError } from './lib/sentry'
 import { savedLang } from './lib/storage'
+import { initTheme } from './lib/theme'
 
 setLang(detectLang(savedLang.get(), navigator.languages ?? [navigator.language]))
+initTheme()
 
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('Root element #root not found')

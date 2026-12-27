@@ -9,6 +9,7 @@ import { useCountdown } from '../game/useCountdown'
 import { errorText, t } from '../i18n'
 import type { Standing } from '../realtime/protocol'
 import { formatCountdown } from '../realtime/timeSync'
+import { Spotlit } from './Mascot'
 
 export function ConnectionBadge() {
   const { view } = useGame()
@@ -26,7 +27,16 @@ export function ConnectionBadge() {
   )
 }
 
-/** Countdown to the server's ends_at. `size` = small (host/team) or huge (projector). */
+/** Ticks around the dial: lit ones show the time left (design D-78). */
+const TICKS = Array.from({ length: 40 }, (_, i) => {
+  const angle = (-90 + (360 * i) / 40) * (Math.PI / 180)
+  const point = (r: number) => [50 + r * Math.cos(angle), 50 + r * Math.sin(angle)] as const
+  const [x1, y1] = point(37)
+  const [x2, y2] = point(46)
+  return { x1, y1, x2, y2, major: i % 4 === 0 }
+})
+
+/** Countdown to the server's ends_at, as a dial of ticks. `size` = md (host/team) or xl (projector). */
 export function Timer({ size = 'md' }: { size?: 'md' | 'xl' }) {
   const { view, clockOffset } = useGame()
   const total = (view.question?.answer_time_sec ?? 1) * 1000
@@ -34,31 +44,45 @@ export function Timer({ size = 'md' }: { size?: 'md' | 'xl' }) {
   const left = Math.min(total, useCountdown(view.timer?.ends_at ?? null, clockOffset))
   const share = Math.min(1, left / total)
   const urgent = left <= 5000
+  const lit = Math.ceil(share * TICKS.length)
+  const xl = size === 'xl'
 
   return (
-    <div className="flex flex-col items-center gap-2" role="timer" aria-live="off">
+    <div
+      role="timer"
+      aria-live="off"
+      className={`relative shrink-0 self-center ${xl ? 'size-[calc(26vh*var(--s))]' : 'size-36'} ${
+        urgent && xl && left > 0 ? 'animate-[urgent_1s_ease-in-out_infinite]' : ''
+      }`}
+    >
+      <svg viewBox="0 0 100 100" className="glow-icon absolute inset-0 size-full" aria-hidden="true">
+        {TICKS.map((tick, i) => (
+          <line
+            key={i}
+            x1={tick.x1}
+            y1={tick.y1}
+            x2={tick.x2}
+            y2={tick.y2}
+            strokeWidth={tick.major ? 3 : 2}
+            strokeLinecap="round"
+            className={i < lit ? (urgent ? 'stroke-danger' : 'stroke-primary') : 'stroke-border'}
+          />
+        ))}
+      </svg>
       <span
-        className={`font-display font-bold tabular-nums ${urgent ? 'text-danger' : 'text-primary'} ${
-          urgent && size === 'xl' && left > 0 ? 'animate-[urgent_1s_ease-in-out_infinite]' : ''
-        } ${
-          size === 'xl' ? 'neon text-[calc(12vh*var(--s))] leading-none' : 'text-4xl'
+        className={`absolute inset-0 flex items-center justify-center font-display font-semibold tabular-nums ${urgent ? 'text-danger' : 'text-text'} ${
+          xl ? 'text-[calc(6vh*var(--s))]' : 'text-2xl'
         }`}
       >
         {formatCountdown(left)}
       </span>
-      <div className={`w-full overflow-hidden rounded-full bg-surface-raised ${size === 'xl' ? 'h-[1.2vh]' : 'h-2'}`}>
-        <div
-          className={`h-full rounded-full transition-[width] duration-100 ease-linear ${urgent ? 'bg-danger' : 'bg-primary'}`}
-          style={{ width: `${share * 100}%` }}
-        />
-      </div>
     </div>
   )
 }
 
 export function JoinQr({ url, size = 180 }: { url: string; size?: number }) {
   return (
-    <div className="inline-block rounded-card bg-white p-3">
+    <div className="inline-block rounded-[1.25rem] bg-white p-3 shadow-[0_20px_40px_-24px_var(--color-shadow)]">
       <QRCodeSVG value={url} size={size} marginSize={0} role="img" title={t.game.joinQr} />
     </div>
   )
@@ -104,26 +128,28 @@ export function Leaderboard({ standings, size = 'md' }: { standings: Standing[];
             if (el) rows.current.set(s.team_id, el)
             else rows.current.delete(s.team_id)
           }}
-          className={`flex items-center gap-4 rounded-card bg-surface-raised ${big ? 'px-[2vh] py-[1.2vh] text-[calc(3.2vh*var(--s))]' : 'px-4 py-2.5'}`}
+          className={`flex items-center gap-4 ${
+            s.place === 1 ? 'glow-button bg-primary text-primary-contrast' : 'border border-border bg-surface-raised'
+          } ${big ? 'rounded-[2.4vh] px-[2.4vh] py-[1.4vh] text-[calc(3.2vh*var(--s))]' : 'rounded-[1.4rem] px-5 py-3'}`}
         >
-          <span className={`w-10 text-center font-bold ${s.place <= 3 ? 'text-primary' : 'text-muted'}`}>
+          <span className={`w-10 text-center font-display font-semibold ${s.place === 1 ? '' : s.place <= 3 ? 'text-primary-text' : 'text-muted'}`}>
             {s.place}
           </span>
           <span className="flex-1 truncate font-semibold">{s.name}</span>
-          <PlaceMove move={moves.get(s.team_id) ?? 0} />
-          {s.delta > 0 && <span className="text-success">+{s.delta}</span>}
-          <span className="w-16 text-right font-bold tabular-nums">{s.score}</span>
+          <PlaceMove move={moves.get(s.team_id) ?? 0} onPrimary={s.place === 1} />
+          {s.delta > 0 && <span className={s.place === 1 ? 'font-bold' : 'text-success'}>+{s.delta}</span>}
+          <span className="w-16 text-right font-display font-semibold tabular-nums">{s.score}</span>
         </li>
       ))}
     </ol>
   )
 }
 
-function PlaceMove({ move }: { move: number }) {
+function PlaceMove({ move, onPrimary }: { move: number; onPrimary: boolean }) {
   if (move === 0) return null
   const up = move > 0
   return (
-    <span className={`font-bold tabular-nums ${up ? 'text-success' : 'text-danger'}`} aria-label={up ? t.game.movedUp(move) : t.game.movedDown(-move)}>
+    <span className={`font-bold tabular-nums ${onPrimary ? '' : up ? 'text-success' : 'text-danger'}`} aria-label={up ? t.game.movedUp(move) : t.game.movedDown(-move)}>
       <span aria-hidden="true">
         {up ? '▲' : '▼'} {Math.abs(move)}
       </span>
@@ -138,7 +164,7 @@ export function GameErrorToast() {
   return (
     <div
       role="alert"
-      className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-card border border-danger/60 bg-surface p-4 shadow-lg"
+      className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center gap-3 rounded-[1.4rem] border border-danger/60 bg-surface p-4 shadow-lg"
     >
       <span className="flex-1 text-danger">{errorText(view.lastError.code, view.lastError.message)}</span>
       <button type="button" className="text-muted hover:text-text" onClick={dismissError} aria-label={t.common.close}>
@@ -152,7 +178,8 @@ export function GameErrorToast() {
 export function FatalMessage({ code, children }: { code: number; children?: ReactNode }) {
   return (
     <div className="mx-auto flex max-w-md flex-col items-center gap-4 p-8 text-center">
-      <p className="text-xl font-semibold">{errorText(code)}</p>
+      <Spotlit pose="ok" size={200} />
+      <p className="font-display text-2xl font-semibold">{errorText(code)}</p>
       {children}
     </div>
   )

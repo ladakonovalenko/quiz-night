@@ -93,7 +93,9 @@ describe('QuizEditorPage', () => {
   it('deletes the quiz after a confirmation and goes home', async () => {
     open()
     await screen.findByDisplayValue('Розминка')
-    fireEvent.click(screen.getAllByRole('button', { name: t.common.delete })[0]!)
+    // The quiz's own Delete is in the settings card (next to the rounds since the redesign).
+    const settings = screen.getByRole('heading', { name: t.editor.settings }).closest('section') as HTMLElement
+    fireEvent.click(within(settings).getByRole('button', { name: t.common.delete }))
     expect(await screen.findByText('host home')).toBeTruthy()
     expect(api.deleteQuiz).toHaveBeenCalledWith(3)
   })
