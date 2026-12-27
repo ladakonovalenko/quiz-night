@@ -19,7 +19,10 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16-alpine
+        # The runner's pg_dump/pg_restore (tests/test_restore_dump.py, test_rehearse_import.py)
+        # are 17+ and send SET transaction_timeout, which a 16 server rejects. 18 matches
+        # Render (render.yaml) and the throw-away servers of predeploy.ps1.
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: quiz
           POSTGRES_PASSWORD: quiz
@@ -77,6 +80,11 @@ jobs:
         run: python manage.py makemigrations --check --dry-run
         env:
           DJANGO_SETTINGS_MODULE: config.settings.test
+
+      - name: PostgreSQL client and server versions
+        run: |
+          pg_dump --version
+          psql "$DATABASE_URL" -tAc 'SHOW server_version'
 
       - name: Tests (pytest + coverage, fails below 95 %)
         run: pytest --cov --alluredir=allure-results
