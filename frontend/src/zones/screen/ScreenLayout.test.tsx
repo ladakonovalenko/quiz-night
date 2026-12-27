@@ -4,7 +4,8 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { t } from '../../i18n/uk'
-import { screenFormat } from '../../lib/storage'
+import { savedTheme, screenFormat } from '../../lib/storage'
+import { setTheme } from '../../lib/theme'
 import { ScreenLayout } from './ScreenLayout'
 
 function renderLayout() {
@@ -17,9 +18,21 @@ beforeEach(() => {
   localStorage.clear()
   window.location.hash = ''
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  setTheme('savanna')
+})
 
 describe('ScreenLayout', () => {
+  it('T cycles the colour theme of the room screen and remembers it', () => {
+    renderLayout()
+    fireEvent.keyDown(window, { code: 'KeyT' })
+    expect(document.documentElement.dataset.theme).toBe('sand')
+    fireEvent.keyDown(window, { code: 'KeyT' })
+    expect(document.documentElement.dataset.theme).toBe('club')
+    expect(savedTheme.get()).toBe('club')
+  })
+
   it('starts as a projector and switches format with F, remembering the choice', () => {
     const frame = renderLayout()
     expect(frame().getAttribute('data-format')).toBe('projector')

@@ -31,6 +31,8 @@ describe('ScreenPage', () => {
   it('without the token in the link it says where to get it', () => {
     open('')
     expect(screen.getByText(t.screen.noToken)).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(t.screen.noTokenTitle)
+    expect(screen.getByText(t.screen.keysHint)).toBeTruthy()
   })
 
   it('connects with the screen token from the #fragment', () => {

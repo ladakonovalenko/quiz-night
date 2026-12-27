@@ -53,20 +53,20 @@ export function ReviewPanel() {
     cardRefs.current[index]?.scrollIntoView?.({ block: 'nearest' })
   }, [index])
 
-  if (groups.length === 0) return <section className="rounded-card bg-surface p-5">{t.game.noAnswers}</section>
+  if (groups.length === 0) return <section className="card-depth rounded-card border border-border p-6">{t.game.noAnswers}</section>
 
   const pending = pendingGroups(view)
   const answers = groups.reduce((sum, g) => sum + g.count, 0)
 
   return (
-    <section className="flex flex-col gap-3 rounded-card bg-surface p-5" aria-labelledby="review-title">
+    <section className="card-depth flex flex-col gap-4 rounded-card border border-border p-6" aria-labelledby="review-title">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="review-title" className="font-display text-xl font-bold">
+        <h2 id="review-title" className="font-display text-2xl font-semibold">
           {t.game.review}
         </h2>
         <span className="text-sm text-muted">
           {t.game.groupsSummary(answers, groups.length)} ·{' '}
-          <b className={pending > 0 ? 'text-primary' : 'text-success'}>
+          <b className={pending > 0 ? 'text-primary-text' : 'text-success'}>
             {pending > 0 ? t.game.pendingLeft(pending) : t.game.allJudged}
           </b>
         </span>
@@ -118,12 +118,12 @@ function GroupCard({ ref, group, names, selected, open, onSelect, onToggle, judg
       // Tabbing to a card's buttons selects the card, so Y / N act on the group in focus.
       onFocus={onSelect}
       data-selected={selected || undefined}
-      className={`rounded-card border-2 bg-surface-raised p-4 transition ${ring[group.verdict]} ${
+      className={`rounded-[1.4rem] border-2 bg-surface-raised p-4 transition ${ring[group.verdict]} ${
         selected ? 'outline-2 outline-offset-2 outline-accent' : ''
       }`}
     >
       <div className="flex flex-wrap items-center gap-4">
-        <span className="flex size-12 shrink-0 items-center justify-center rounded-card bg-bg font-display text-lg font-bold">
+        <span className="flex size-12 shrink-0 items-center justify-center rounded-full bg-bg font-display text-lg font-semibold">
           {group.count}
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -149,7 +149,7 @@ function GroupCard({ ref, group, names, selected, open, onSelect, onToggle, judg
               e.stopPropagation()
               judge({ group_id: group.id, is_correct: true })
             }}
-            className={`min-h-11 rounded-card px-4 font-bold transition ${
+            className={`min-h-11 rounded-full px-5 font-bold transition ${
               group.verdict === 'correct' ? 'bg-success text-bg' : 'border-2 border-success text-success hover:bg-success/10'
             }`}
           >
@@ -163,7 +163,7 @@ function GroupCard({ ref, group, names, selected, open, onSelect, onToggle, judg
               e.stopPropagation()
               judge({ group_id: group.id, is_correct: false })
             }}
-            className={`min-h-11 rounded-card px-4 font-bold transition ${
+            className={`min-h-11 rounded-full px-5 font-bold transition ${
               group.verdict === 'incorrect' ? 'bg-danger text-bg' : 'border-2 border-danger text-danger hover:bg-danger/10'
             }`}
           >
@@ -225,13 +225,13 @@ export function PhaseSteps() {
   const current = STEPS.indexOf(view.phase as (typeof STEPS)[number])
   if (current < 0) return null
   return (
-    <ol aria-label={t.game.stepsLabel} className="flex gap-1.5 text-xs sm:text-sm">
+    <ol aria-label={t.game.stepsLabel} className="flex flex-wrap gap-2 text-xs sm:text-sm">
       {STEPS.map((step, i) => (
         <li
           key={step}
           aria-current={i === current ? 'step' : undefined}
-          className={`flex-1 rounded-md px-2 py-1.5 text-center font-semibold ${
-            i === current ? 'bg-primary text-primary-contrast' : i < current ? 'bg-surface-raised text-text' : 'bg-surface text-muted'
+          className={`flex-1 rounded-full px-3 py-2 text-center font-bold whitespace-nowrap ${
+            i === current ? 'bg-primary text-primary-contrast' : i < current ? 'bg-primary/15 text-text' : 'border border-border text-muted'
           }`}
         >
           {t.game.steps[step]}

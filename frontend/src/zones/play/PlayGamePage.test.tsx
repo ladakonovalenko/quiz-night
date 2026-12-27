@@ -135,6 +135,20 @@ describe('PlayGamePage', () => {
     expect(screen.getByText(t.common.loading)).toBeTruthy()
   })
 
+  it('the lobby shows a new tip every few seconds', () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      renderAt(`/play/${CODE}/game`)
+      serverOpens()
+      server({ type: 'snapshot', payload: lobbySnapshot() })
+      expect(screen.getByText(t.play.tips[0]!)).toBeTruthy()
+      act(() => vi.advanceTimersByTime(7000))
+      expect(screen.getByText(t.play.tips[1]!)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('plays a question: waiting → question → answer accepted → change → result → place', async () => {
     const user = userEvent.setup()
     renderAt(`/play/${CODE}/game`)
@@ -144,6 +158,9 @@ describe('PlayGamePage', () => {
     server({ type: 'snapshot', payload: lobbySnapshot() })
     expect(screen.getByText(t.play.waiting)).toBeTruthy()
     expect(screen.getByText(t.play.teamsInGame(2))).toBeTruthy()
+    // Who is already in, and a tip to read while waiting.
+    expect(screen.getByText('Сови')).toBeTruthy()
+    expect(screen.getByText(t.play.tips[0]!)).toBeTruthy()
 
     // ---- the question starts ----
     startQuestion()
@@ -178,6 +195,7 @@ describe('PlayGamePage', () => {
     // ---- time is up ----
     server({ type: 'question_closed', payload: { question_id: QUESTION.id, reason: 'timer' } })
     expect(screen.getByText(t.game.timeUp)).toBeTruthy()
+    expect(screen.getByText(t.play.reviewing)).toBeTruthy()
     expect(screen.queryByLabelText(t.play.yourAnswer)).toBeNull() // no more typing
 
     // ---- the correct answer is revealed ----
@@ -207,6 +225,8 @@ describe('PlayGamePage', () => {
       },
     })
     expect(screen.getByText(t.play.yourPlace(1, 2))).toBeTruthy()
+    expect(screen.getByRole('list')).toBeTruthy() // the top of the scoreboard, under the team's place
+    expect(screen.getByText('Сови')).toBeTruthy()
 
     server({
       type: 'game_finished',
@@ -271,7 +291,7 @@ describe('PlayGamePage', () => {
 
     expect(screen.getByText(t.play.sessionLost)).toBeTruthy()
     expect(teamSessions.get(CODE)).toBeNull() // the join page will start clean
-    expect(screen.getByRole('link', { name: t.play.join }).getAttribute('href')).toBe(`/play/${CODE}`)
+    expect(screen.getByRole('link', { name: t.play.joinAgain }).getAttribute('href')).toBe(`/play/${CODE}`)
   })
 
   it('keeps the team on the page while too many tabs are open (4409 is temporary)', () => {

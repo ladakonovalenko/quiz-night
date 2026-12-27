@@ -67,7 +67,8 @@ afterEach(() => {
 describe('HostHomePage', () => {
   it('lists quizzes and games; a quiz without questions cannot start', async () => {
     renderAt('/host')
-    expect(await screen.findByText('Ерудит-вечір')).toBeTruthy()
+    // Twice: in the list and on the card of the quiz that is ready to play.
+    expect(await screen.findAllByText('Ерудит-вечір')).toHaveLength(2)
     expect(screen.getByText('K7MP4Q')).toBeTruthy()
     const starts = screen.getAllByRole('button', { name: t.host.startGame }) as HTMLButtonElement[]
     expect(starts.map((b) => b.disabled)).toEqual([false, true])
@@ -90,6 +91,21 @@ describe('HostHomePage', () => {
     expect(localStorage.getItem('quiz-night:screen-token:9')).toBe('"scr"')
   })
 
+  it('the big button starts the first quiz that has questions', async () => {
+    api.createGame.mockResolvedValue({ id: 9, screen_token: 'scr' })
+    renderAt('/host')
+    fireEvent.click(await screen.findByRole('button', { name: t.host.playDemo }))
+    expect(await screen.findByText('game page')).toBeTruthy()
+    expect(api.createGame).toHaveBeenCalledWith(3, null)
+  })
+
+  it('no ready quiz, no big button; a draft says what it needs', async () => {
+    api.listQuizzes.mockResolvedValue([{ ...QUIZ, id: 4, title: 'Порожній', question_count: 0 }])
+    renderAt('/host')
+    expect(await screen.findByText(t.host.draftHint)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: t.host.playDemo })).toBeNull()
+  })
+
   it('shows an API error', async () => {
     const { ApiError } = await import('../../api/http')
     api.listQuizzes.mockRejectedValue(new ApiError(503, 'service_unavailable', 'down'))
@@ -103,6 +119,7 @@ describe('HostHomePage', () => {
     renderAt('/host')
     expect(await screen.findByText(t.host.noQuizzes)).toBeTruthy()
     expect(screen.getByText(t.host.noGames)).toBeTruthy()
+    expect(screen.getByText(t.host.historyHint)).toBeTruthy()
   })
 })
 

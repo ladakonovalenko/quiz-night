@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router'
 
 import { joinGame } from '../../api/endpoints'
 import { ApiError } from '../../api/http'
-import { Button, Card, ErrorText, Field } from '../../components/ui'
+import { Spotlit } from '../../components/Mascot'
+import { Accent, Button, Card, ErrorText, Field } from '../../components/ui'
 import { errorText, t } from '../../i18n'
 import { teamSessions } from '../../lib/storage'
 import { limitChars, LIMITS } from '../../lib/text'
@@ -37,39 +38,48 @@ export function PlayJoinPage() {
   }
 
   return (
-    <Card className="mt-8 flex flex-col gap-5">
-      <h1 className="font-display text-2xl font-bold">{t.play.title}</h1>
+    <div className="mt-6 flex flex-col gap-5">
+      <div className="mt-4 flex items-center gap-3">
+        <Spotlit pose="mic" size={112} />
+        <h1 className="min-w-0 font-display text-2xl leading-tight font-semibold break-words">
+          {t.play.title} <Accent>{t.play.titleAccent}</Accent>
+        </h1>
+      </div>
 
       {saved && (
-        <Button onClick={() => navigate(`/play/${cleanCode}/game`)}>{t.play.continueAs(saved.name)}</Button>
+        <Button variant="cta" className="min-h-15" onClick={() => navigate(`/play/${cleanCode}/game`)}>
+          {t.play.continueAs(saved.name)}
+        </Button>
       )}
 
-      <form className="flex flex-col gap-4" onSubmit={submit}>
-        <Field
-          label={t.play.codeLabel}
-          hint={t.play.codeHint}
-          placeholder={t.play.codePlaceholder}
-          required
-          autoCapitalize="characters"
-          autoComplete="off"
-          maxLength={8}
-          className="rounded-card border border-border-strong bg-bg px-3 py-3 text-center font-mono text-2xl tracking-[0.3em] uppercase focus:border-primary"
-          value={code}
-          onChange={(e) => setCode(e.target.value)}
-        />
-        <Field
-          label={t.play.nameLabel}
-          placeholder={t.play.namePlaceholder}
-          required
-          value={name}
-          // Not maxLength: it counts "🐱" as 2 (see lib/text.ts).
-          onChange={(e) => setName(limitChars(e.target.value, LIMITS.teamName))}
-        />
-        <ErrorText>{error}</ErrorText>
-        <Button type="submit" className="min-h-14 font-display text-lg" disabled={busy || cleanCode.length !== 6 || !name.trim()}>
-          {saved ? t.play.otherTeam : t.play.join}
-        </Button>
-      </form>
-    </Card>
+      <Card>
+        <form className="flex flex-col gap-5" onSubmit={submit}>
+          <Field
+            label={t.play.codeLabel}
+            hint={t.play.codeHint}
+            placeholder={t.play.codePlaceholder}
+            required
+            autoCapitalize="characters"
+            autoComplete="off"
+            maxLength={8}
+            className="min-h-16 rounded-field border border-border-strong bg-bg px-3 text-center font-mono text-3xl font-bold tracking-[0.3em] uppercase focus:border-primary"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          <Field
+            label={t.play.nameLabel}
+            placeholder={t.play.namePlaceholder}
+            required
+            value={name}
+            // Not maxLength: it counts "🐱" as 2 (see lib/text.ts).
+            onChange={(e) => setName(limitChars(e.target.value, LIMITS.teamName))}
+          />
+          <ErrorText>{error}</ErrorText>
+          <Button type="submit" variant={saved ? 'secondary' : 'cta'} className="min-h-15 text-lg" disabled={busy || cleanCode.length !== 6 || !name.trim()}>
+            {saved ? t.play.otherTeam : t.play.join}
+          </Button>
+        </form>
+      </Card>
+    </div>
   )
 }

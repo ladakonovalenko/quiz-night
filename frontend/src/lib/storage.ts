@@ -50,6 +50,12 @@ export const savedLang = {
   set: (value: string) => write('lang', value),
 }
 
+/** Colour theme chosen with the theme switch (lib/theme.ts). */
+export const savedTheme = {
+  get: () => read('theme', z.enum(['savanna', 'sand', 'club'])),
+  set: (value: string) => write('theme', value),
+}
+
 // ---------- host ----------
 
 /** The host token used to live here; it is an httpOnly cookie now (S-08). Removes the old copy. */

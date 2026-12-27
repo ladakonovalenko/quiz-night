@@ -61,4 +61,15 @@ describe('ApiStatus', () => {
     await flush()
     expect(screen.getByRole('status').textContent).toBe(t.apiStatus.waking)
   })
+
+  it('on the home page, a waking server gets an explanation card that goes away once it answers', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementationOnce(down).mockImplementation(healthy))
+    render(<ApiStatus wakingCard />)
+    await flush()
+    expect(screen.getByText(t.apiStatus.wakingLead)).toBeTruthy()
+    await act(async () => vi.advanceTimersByTime(WAKE_RETRY_MS))
+    await flush()
+    expect(screen.queryByText(t.apiStatus.wakingLead)).toBeNull()
+    expect(screen.getByRole('status').textContent).toBe(t.apiStatus.ok('0.1.0'))
+  })
 })
