@@ -277,12 +277,15 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 Скрипт по черзі:
 1. перевіряє інструменти;
 2. створює `.env`;
-3. запускає `docker compose --profile web up -d --build`;
-4. чекає, поки API відповість на `/ready`, а застосунок — на `http://localhost:5173`;
-5. виконує міграції;
-6. питає e-mail, імʼя і пароль ведучої (пароль приховано, двічі) і створює демо-квіз
+3. перевіряє, чи вільні порти 5432, 6379, 8000 і 5173. Якщо 5432 зайняв інший
+   Postgres (наприклад, контейнер з курсу баз даних), пропонує зупинити його або
+   запустити базу Quiz Night на іншому порту (5433…);
+4. запускає `docker compose --profile web up -d --build`;
+5. чекає, поки API відповість на `/ready`, а застосунок — на `http://localhost:5173`;
+6. виконує міграції;
+7. питає e-mail, імʼя і пароль ведучої (пароль приховано, двічі) і створює демо-квіз
    (2 раунди по 5 питань);
-7. друкує адреси й «✅ Готово».
+8. друкує адреси й «✅ Готово».
 
 Перший запуск збирає образи й ставить залежності фронтенду: це 5–15 хвилин **(оцінка)**.
 Наступні запуски — десятки секунд. Повторний запуск нічого не ламає. Якщо ведуча з
@@ -526,8 +529,16 @@ Get-NetTCPConnection -LocalPort 5432 -State Listen | Select-Object LocalPort, Ow
 Get-Process -Id <OwningProcess>
 ```
 
-Часто це встановлений раніше Postgres (5432), інший `npm run dev` (5173) або
-контейнери Шляху 1, коли запускаєш Шлях 2. Зупини процес або сервіс.
+Якщо там `com.docker.backend` або `wslrelay`, порт тримає Docker-контейнер. Подивись який:
+`docker ps --filter "publish=5432" --format "{{.Names}}"`, і зупини його: `docker stop <імʼя>`.
+Дані контейнера лишаються, а `docker start <імʼя>` запустить його знову.
+
+Часто це встановлений раніше Postgres або база з навчального курсу (5432), інший
+`npm run dev` (5173) або контейнери Шляху 1, коли запускаєш Шлях 2.
+
+Якщо інший Postgres має працювати одночасно з Quiz Night, перенеси базу Quiz Night на
+інший порт: `py -3.12 scripts\make_env.py --postgres-port 5433`. Скрипт змінить
+`POSTGRES_PORT` і `DATABASE_URL` разом. `bootstrap_windows.ps1` пропонує це сам.
 
 **`\r`, «bad interpreter», `start.sh: not found` у контейнері.** Файли зберегли з
 віндовими кінцями рядків (CRLF). Репозиторій сам тримає LF (`.gitattributes`:
@@ -565,6 +576,11 @@ cookie не потрібні: вони заходять кодом гри.
 **`Error 401 … invalid_credentials` від `seed.py`.** Ведуча з цим e-mail уже існує з
 іншим паролем. Введи її пароль, інший e-mail або пропусти (`-NoSeed`).
 
+**Емодзі або кирилиця у виводі скриптів — «знаки питання» чи `UnicodeEncodeError`.**
+Скрипти проєкту вмикають UTF-8 для Python самі (`PYTHONUTF8=1`). Якщо запускаєш
+`seed.py` або інший Python-скрипт напряму і бачиш таку помилку, виконай у цьому вікні
+`$env:PYTHONUTF8 = '1'`.
+
 **API не стає `healthy` / `/ready` відповідає 503.** Подивись `docker compose logs api`.
 Якщо там `password authentication failed`, база створена з іншим паролем, ніж у
 `.env`: або поверни старий `.env`, або видали базу (`docker compose --profile web down --volumes`).
@@ -590,25 +606,30 @@ cookie не потрібні: вони заходять кодом гри.
 
 ## Перевірити мені на справжньому Windows
 
-Перевірено в Linux-середовищі (PowerShell 7.4, Python 3.12, Node 22, ті самі скрипти):
-свіжий клон з bundle через `setup_local.ps1`; `make_env.py` (тричі, з `--lan-ip`);
-Шлях 2 повністю (міграції, uvicorn, `npm run dev`, демо-квіз, смоук-гра через
-проксі Vite, зокрема з Origin адреси в мережі); усі 1 181 тест бекенду з
-`.env` від `make_env.py`; 11 E2E Playwright; `verify_local.ps1 -SkipDocker`; команда
-сервісу `frontend` з `docker-compose.yml` (встановлення в окремий том, повторний
-старт без `npm ci`, healthcheck); `bootstrap_windows.ps1 -CheckOnly`; PSScriptAnalyzer
-з правилом сумісності для PowerShell 5.1.
+**Перевірено на справжньому Windows** (27.12.2026: Windows PowerShell 5.1, Docker 29.7.2,
+Compose 5.5.0, Python 3.12.10, Node 24.18): `bootstrap_windows.ps1 -CheckOnly`; `py -3.12` знаходиться; WSL
+визначається; Шлях 1 повністю — збірка образів, усі контейнери `healthy`, міграції,
+ведуча й демо-квіз. Тоді ж знайдено й виправлено три проблеми:
+- порт 5432 зайнятий контейнером з іншого курсу → перевірка портів і `--postgres-port`;
+- перший запуск бази: перевірка стану казала «healthy» ще під час ініціалізації, і API
+  не міг підʼєднатися → перевірка стану через мережу (`pg_isready -h 127.0.0.1`);
+- `seed.py` створював ведучу, а потім падав на друку кирилиці (cp1252) → UTF-8 для
+  Python у скриптах.
 
-Не вдалося перевірити (немає Windows і не завантажуються Docker-образи):
-1. встановлення через `winget` усіх пакетів; `py -3.12` після встановлення через winget;
-2. `wsl --install`, Docker Desktop, `docker run hello-world`;
-3. **Шлях 1 повністю**: `bootstrap_windows.ps1` від початку до кінця, сервіс
-   `frontend` у Docker Desktop на Windows (bind mount папки з Windows);
-4. автоматичне визначення IP Wi-Fi (`Get-NetIPAddress`) і назва адаптера в українській Windows;
-5. правило брандмауера для порту, який публікує Docker Desktop, і гра з телефона;
-6. Celery-воркер з `--pool=solo` на Windows;
-7. `verify_local.ps1` з Docker на Windows;
-8. Windows Home.
+**Перевірено в Linux-середовищі** (PowerShell 7.4, Python 3.12, Node 22, ті самі
+скрипти): свіжий клон з bundle через `setup_local.ps1`; `make_env.py`; Шлях 2 повністю
+(міграції, uvicorn, `npm run dev`, демо-квіз, смоук-гра через проксі Vite, зокрема з
+Origin адреси в мережі); увесь набір тестів бекенду з `.env` від `make_env.py`; 11 E2E
+Playwright; `verify_local.ps1 -SkipDocker`; гілки `bootstrap_windows.ps1` із замінником
+`docker` (зайнятий порт: зупинити контейнер або інший порт; кирилиця при cp1252).
+
+**Ще не перевірено:**
+1. встановлення через `winget` з нуля (у тебе все вже було встановлено);
+2. `wsl --install` і перше встановлення Docker Desktop;
+3. автоматичне визначення IP Wi-Fi (`-Lan`), правило брандмауера і гра з телефона;
+4. Шлях 2 на Windows і Celery-воркер з `--pool=solo`;
+5. `verify_local.ps1` з Docker на Windows;
+6. Windows Home.
 
 Якщо щось із цього не спрацює, надішли вивід команди: виправлю.
 

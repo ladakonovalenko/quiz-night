@@ -185,6 +185,37 @@ function Find-LanIp {
     return ''
 }
 
+function Get-PortUser([int]$Port) {
+    # Who holds this port on the computer, or '' when it is free or one of ours.
+    $names = @((Invoke-Capture docker @('ps', '--filter', "publish=$Port", '--format', '{{.Names}}')).Output -split "`r?`n" |
+            Where-Object { $_ })
+    $others = @($names | Where-Object { $_ -notmatch '^quiz-night-' })
+    if ($others.Count -gt 0) { return "Docker-контейнер $($others[0])" }
+    if ($names.Count -gt 0) { return '' }
+    $listener = $null
+    try {
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Any, $Port)
+        $listener.Start()
+        return ''
+    } catch {
+        $process = ''
+        if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) {
+            $owner = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($owner) { $process = (Get-Process -Id $owner.OwningProcess -ErrorAction SilentlyContinue).ProcessName }
+        }
+        if ($process) { return "програма $process" }
+        return 'інша програма'
+    } finally {
+        if ($listener) { $listener.Stop() }
+    }
+}
+
+function Get-EnvValue([string]$Key, [string]$Default) {
+    $line = Select-String -Path (Join-Path $root '.env') -Pattern "^$Key=(.*)$" | Select-Object -First 1
+    if ($line -and $line.Matches[0].Groups[1].Value.Trim()) { return $line.Matches[0].Groups[1].Value.Trim() }
+    return $Default
+}
+
 # ---------------------------------------------------------------- 1. tools
 Write-Title 'Інструменти'
 $report = Get-ToolReport
@@ -264,7 +295,40 @@ if (-not $envExisted) {
     }
 }
 
-# ---------------------------------------------------------------- 3-4. start
+# ---------------------------------------------------------------- 3. ports
+Write-Title 'Порти'
+$postgresPort = [int](Get-EnvValue 'POSTGRES_PORT' '5432')
+$postgresUser = Get-PortUser $postgresPort
+if ($postgresUser) {
+    Write-Host "  Порт $postgresPort зайнятий: $postgresUser." -ForegroundColor Yellow
+    $container = ''
+    if ($postgresUser -match '^Docker-контейнер (.+)$') { $container = $Matches[1] }
+    if ($container -and (Confirm-Step "Зупинити контейнер $container (його дані лишаться; запустити знову: docker start $container)?")) {
+        Invoke-Native docker @('stop', $container)
+    } else {
+        $free = 0
+        foreach ($candidate in 5433..5440) { if (-not (Get-PortUser $candidate)) { $free = $candidate; break } }
+        if ($free -and (Confirm-Step "Запустити базу Quiz Night на порту $free замість ${postgresPort}?")) {
+            Invoke-Native $python[0] ($pyExtra + @((Join-Path $root 'scripts\make_env.py'), '--postgres-port', "$free"))
+            $envChanged = $true
+            $postgresPort = $free
+        } else {
+            throw "Порт $postgresPort зайнятий ($postgresUser). Звільни його або задай POSTGRES_PORT у .env (docs/QUICKSTART_WINDOWS.md, розділ 9)."
+        }
+    }
+}
+$busy = @()
+foreach ($item in @(@{ Port = [int](Get-EnvValue 'REDIS_PORT' '6379'); Key = 'REDIS_PORT' }, @{ Port = 8000; Key = '' }, @{ Port = 5173; Key = '' })) {
+    $user = Get-PortUser $item.Port
+    if ($user) { $busy += "  порт $($item.Port): $user" }
+}
+if ($busy.Count -gt 0) {
+    Write-Host ($busy -join [Environment]::NewLine) -ForegroundColor Yellow
+    throw 'Звільни ці порти (зупини програму або контейнер) і запусти скрипт знову. Як знайти, хто тримає порт: docs/QUICKSTART_WINDOWS.md, розділ 9.'
+}
+Write-Host "  вільні (база на порту $postgresPort)"
+
+# ---------------------------------------------------------------- 4-5. start
 Write-Title 'Запуск (перший раз збирає образи й ставить залежності: 5-15 хвилин)'
 $upArgs = @('compose', '--profile', 'web', 'up', '-d', '--build')
 if ($envChanged) { $upArgs += '--force-recreate' }
@@ -273,7 +337,7 @@ Wait-Url -Name 'API' -Url 'http://localhost:8000/ready' -Seconds 300
 Wait-Url -Name 'Застосунок' -Url 'http://localhost:5173/' -Seconds 900
 Invoke-Native docker @('compose', 'exec', '-T', 'api', 'python', 'manage.py', 'migrate', '--noinput')
 
-# ---------------------------------------------------------------- 5. host + demo quiz
+# ---------------------------------------------------------------- 6. host + demo quiz
 $seedNote = ''
 if (-not $NoSeed) {
     Write-Title 'Ведуча і демо-квіз'
@@ -311,7 +375,7 @@ if (-not $NoSeed) {
     }
 }
 
-# ---------------------------------------------------------------- 6. addresses
+# ---------------------------------------------------------------- 7. addresses
 Write-Title 'Адреси'
 Write-Host '  Застосунок (ведуча)      http://localhost:5173/host'
 Write-Host '  Команди                  http://localhost:5173/play'

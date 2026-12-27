@@ -44,3 +44,24 @@ def test_a_local_api_takes_the_password_from_seed_password_first() -> None:
         "typed-in-bootstrap",
         False,
     )
+
+
+def test_output_survives_a_windows_codepage() -> None:
+    """On Windows a captured stdout is cp1252: printing «Демо-квіз» crashed seed.py after
+    it had already created the quiz (bootstrap_windows.ps1 then reported a failure)."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    scripts = Path(__file__).resolve().parents[2] / "scripts"
+    code = "import seed; seed.utf8_output(); print(f'Created «{seed.QUIZ_TITLE}»')"
+    result = subprocess.run(
+        [sys.executable, "-c", code],
+        cwd=scripts,
+        env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"},
+        capture_output=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr.decode("utf-8", "replace")
+    assert "Демо-квіз" in result.stdout.decode("utf-8")
