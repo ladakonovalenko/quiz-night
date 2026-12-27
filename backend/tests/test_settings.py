@@ -6,6 +6,7 @@ from common.app_settings import AppSettings, database_config
 STRONG = "x" * 40
 
 
+@pytest.mark.usefixtures("no_app_env")
 def test_prod_refuses_default_secrets() -> None:
     with pytest.raises(ValidationError, match="JWT_SECRET must be set"):
         AppSettings(_env_file=None, app_env="prod", django_secret_key=STRONG)

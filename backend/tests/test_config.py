@@ -12,6 +12,7 @@ def test_dev_allows_default_secret() -> None:
     assert settings.jwt_secret
 
 
+@pytest.mark.usefixtures("no_app_env")
 def test_prod_rejects_default_secret() -> None:
     with pytest.raises(ValidationError, match="JWT_SECRET must be set"):
         Settings(_env_file=None, app_env="prod", django_secret_key="d" * 40)

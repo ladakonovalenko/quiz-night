@@ -101,6 +101,16 @@ async def orm[T](fn: Callable[[], T]) -> T:
 
 
 @pytest.fixture
+def no_app_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Settings tests build AppSettings(_env_file=None) and expect its defaults: without
+    this, variables of the shell or CI (JWT_SECRET in backend.yml) leak into them."""
+    from common.app_settings import AppSettings
+
+    for name in AppSettings.model_fields:
+        monkeypatch.delenv(name.upper(), raising=False)
+
+
+@pytest.fixture
 async def host_headers(client: AsyncClient) -> dict[str, str]:
     from tests.factories import register_host
 

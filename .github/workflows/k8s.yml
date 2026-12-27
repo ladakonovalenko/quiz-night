@@ -26,8 +26,10 @@ jobs:
       - name: Tools (smoke client, kind)
         run: |
           pip install httpx websockets
-          curl -fsSLo /usr/local/bin/kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
-          chmod +x /usr/local/bin/kind
+          # The runner image ships its own kind in /usr/local/bin, owned by root: download
+          # to a temp file and install over it with sudo (a plain chmod there is refused).
+          curl -fsSLo "$RUNNER_TEMP/kind" https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
+          sudo install -m 0755 "$RUNNER_TEMP/kind" /usr/local/bin/kind
           kind version
           kubectl version --client
 
